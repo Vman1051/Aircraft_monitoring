@@ -1,0 +1,185 @@
+from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from src.database.connection import get_db
+from src.database.models import Aggregate, Aircraft, FailureEvent, Flight, MaintenanceEvent
+
+
+router = APIRouter()
+
+
+class AircraftRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    aircraft_id: int
+    tail_number: str
+    model: str
+    manufacturer: str | None
+    aircraft_type: str | None
+    year_of_manufacture: int | None
+    status: str | None
+
+
+class StatusCount(BaseModel):
+    status: str | None
+    count: int
+
+
+class AggregateTypeCount(BaseModel):
+    aggregate_type: str
+    count: int
+
+
+class FailurePreview(BaseModel):
+    failure_id: int
+    aggregate_id: int | None
+    flight_id: int | None
+    flight_number: str | None
+    serial_number: str | None
+    aggregate_type: str | None
+    failure_date: date
+    failure_type: str
+    severity: str | None
+    flight_phase: str | None
+    status: str | None
+
+
+class MaintenancePreview(BaseModel):
+    maintenance_id: int
+    aggregate_id: int | None
+    failure_id: int | None
+    serial_number: str | None
+    aggregate_type: str | None
+    maintenance_type: str
+    planned_date: date | None
+    status: str | None
+
+
+class AircraftOverview(BaseModel):
+    aircraft: AircraftRead
+    aggregates_count: int
+    failures_count: int
+    maintenance_count: int
+    aggregate_statuses: list[StatusCount]
+    aggregate_types: list[AggregateTypeCount]
+    recent_failures: list[FailurePreview]
+    upcoming_maintenance: list[MaintenancePreview]
+
+
+@router.get("", response_model=list[AircraftRead])
+def list_aircraft(
+    status: str | None = None,
+    aircraft_type: str | None = None,
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+) -> list[Aircraft]:
+    query = select(Aircraft).order_by(Aircraft.aircraft_id).offset(skip).limit(limit)
+
+    if status:
+        query = query.where(Aircraft.status == status)
+    if aircraft_type:
+        query = query.where(Aircraft.aircraft_type == aircraft_type)
+
+    return list(db.scalars(query))
+
+
+@router.get("/{aircraft_id}/overview", response_model=AircraftOverview)
+def get_aircraft_overview(aircraft_id: int, db: Session = Depends(get_db)) -> AircraftOverview:
+    aircraft = db.get(Aircraft, aircraft_id)
+    if aircraft is None:
+        raise HTTPException(status_code=404, detail="Aircraft not found")
+
+    aggregates_count = db.scalar(
+        select(func.count()).select_from(Aggregate).where(Aggregate.aircraft_id == aircraft_id)
+    )
+    failures_count = db.scalar(
+        select(func.count()).select_from(FailureEvent).where(FailureEvent.aircraft_id == aircraft_id)
+    )
+    maintenance_count = db.scalar(
+        select(func.count()).select_from(MaintenanceEvent).where(MaintenanceEvent.aircraft_id == aircraft_id)
+    )
+
+    aggregate_status_rows = db.execute(
+        select(Aggregate.status, func.count())
+        .where(Aggregate.aircraft_id == aircraft_id)
+        .group_by(Aggregate.status)
+        .order_by(Aggregate.status)
+    ).all()
+    aggregate_type_rows = db.execute(
+        select(Aggregate.aggregate_type, func.count())
+        .where(Aggregate.aircraft_id == aircraft_id)
+        .group_by(Aggregate.aggregate_type)
+        .order_by(Aggregate.aggregate_type)
+    ).all()
+
+    recent_failures = db.execute(
+        select(FailureEvent, Aggregate.serial_number, Aggregate.aggregate_type, Flight.flight_number)
+        .join(Aggregate, Aggregate.aggregate_id == FailureEvent.aggregate_id, isouter=True)
+        .join(Flight, Flight.flight_id == FailureEvent.flight_id, isouter=True)
+        .where(FailureEvent.aircraft_id == aircraft_id)
+        .order_by(FailureEvent.failure_date.desc(), FailureEvent.failure_id.desc())
+        .limit(5)
+    ).all()
+    upcoming_maintenance = db.execute(
+        select(MaintenanceEvent, Aggregate.serial_number, Aggregate.aggregate_type)
+        .join(Aggregate, Aggregate.aggregate_id == MaintenanceEvent.aggregate_id, isouter=True)
+        .where(MaintenanceEvent.aircraft_id == aircraft_id)
+        .order_by(MaintenanceEvent.planned_date, MaintenanceEvent.maintenance_id)
+        .limit(5)
+    ).all()
+
+    return AircraftOverview(
+        aircraft=AircraftRead.model_validate(aircraft),
+        aggregates_count=aggregates_count or 0,
+        failures_count=failures_count or 0,
+        maintenance_count=maintenance_count or 0,
+        aggregate_statuses=[
+            StatusCount(status=status, count=count) for status, count in aggregate_status_rows
+        ],
+        aggregate_types=[
+            AggregateTypeCount(aggregate_type=aggregate_type, count=count)
+            for aggregate_type, count in aggregate_type_rows
+        ],
+        recent_failures=[
+            FailurePreview(
+                failure_id=failure.failure_id,
+                aggregate_id=failure.aggregate_id,
+                flight_id=failure.flight_id,
+                flight_number=flight_number,
+                serial_number=serial_number,
+                aggregate_type=aggregate_type,
+                failure_date=failure.failure_date,
+                failure_type=failure.failure_type,
+                severity=failure.severity,
+                flight_phase=failure.flight_phase,
+                status=failure.status,
+            )
+            for failure, serial_number, aggregate_type, flight_number in recent_failures
+        ],
+        upcoming_maintenance=[
+            MaintenancePreview(
+                maintenance_id=maintenance.maintenance_id,
+                aggregate_id=maintenance.aggregate_id,
+                failure_id=maintenance.failure_id,
+                serial_number=serial_number,
+                aggregate_type=aggregate_type,
+                maintenance_type=maintenance.maintenance_type,
+                planned_date=maintenance.planned_date,
+                status=maintenance.status,
+            )
+            for maintenance, serial_number, aggregate_type in upcoming_maintenance
+        ],
+    )
+
+
+@router.get("/{aircraft_id}", response_model=AircraftRead)
+def get_aircraft(aircraft_id: int, db: Session = Depends(get_db)) -> Aircraft:
+    aircraft = db.get(Aircraft, aircraft_id)
+    if aircraft is None:
+        raise HTTPException(status_code=404, detail="Aircraft not found")
+    return aircraft

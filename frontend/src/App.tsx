@@ -1,0 +1,728 @@
+import { startTransition, useEffect, useState } from "react";
+
+import {
+  completeTask,
+  createTask,
+  executeOperationAction,
+  explainOperationAlert,
+  fetchAggregateAnalysisResults,
+  fetchAggregateDegradationChart,
+  fetchAggregateTelemetry,
+  fetchAiExplanations,
+  fetchAggregates,
+  fetchAircraft,
+  fetchAnalyticsSummary,
+  fetchAuditLogs,
+  fetchOperationAlertDetail,
+  fetchOperationAlerts,
+  fetchOperationDashboard,
+  fetchPredictionAttention,
+  fetchPredictionQuality,
+  fetchSystemStatus,
+  fetchTasks,
+  saveAggregatePrediction,
+  updateTask,
+} from "./api";
+import { ActionDialog, type ActionSubmitValues } from "./components/ActionDialog";
+import { AiDialog, type AiSubmitValues } from "./components/AiDialog";
+import { AppNavigation, type PageKey } from "./components/AppNavigation";
+import { TaskCompletionDialog, type TaskCompletionSubmitValues } from "./components/TaskCompletionDialog";
+import { TaskDialog, type TaskSubmitValues } from "./components/TaskDialog";
+import { AboutPage } from "./pages/AboutPage";
+import { AlertsPage } from "./pages/AlertsPage";
+import { AnalyticsPage } from "./pages/AnalyticsPage";
+import { DashboardPage } from "./pages/DashboardPage";
+import { FleetPage } from "./pages/FleetPage";
+import { TasksPage } from "./pages/TasksPage";
+import type {
+  Aggregate,
+  AggregatePrediction,
+  AiExplanation,
+  Aircraft,
+  AnalyticsSummary,
+  AuditLog,
+  AvailableAction,
+  OperationAlert,
+  OperationAlertDetail,
+  OperationAlertExplanationResponse,
+  OperationDashboard,
+  PredictionAttentionItem,
+  PredictionQuality,
+  SystemStatus,
+  Task,
+} from "./types";
+
+type AppState = {
+  systemStatus: SystemStatus | null;
+  dashboard: OperationDashboard | null;
+  alerts: OperationAlert[];
+  aircraft: Aircraft[];
+  aggregates: Aggregate[];
+  analyticsSummary: AnalyticsSummary | null;
+  predictionQuality: PredictionQuality | null;
+  predictionAttention: PredictionAttentionItem[];
+  auditLogs: AuditLog[];
+  tasks: Task[];
+};
+
+type LoadedAppState = {
+  systemStatus: SystemStatus;
+  dashboard: OperationDashboard;
+  alerts: OperationAlert[];
+  aircraft: Aircraft[];
+  aggregates: Aggregate[];
+  analyticsSummary: AnalyticsSummary;
+  predictionQuality: PredictionQuality;
+  predictionAttention: PredictionAttentionItem[];
+  auditLogs: AuditLog[];
+  tasks: Task[];
+};
+
+const pageKeys: PageKey[] = ["dashboard", "alerts", "tasks", "fleet", "analytics", "about"];
+
+export default function App() {
+  const [activePage, setActivePage] = useState<PageKey>(() => getPageFromHash());
+  const [data, setData] = useState<AppState>({
+    systemStatus: null,
+    dashboard: null,
+    alerts: [],
+    aircraft: [],
+    aggregates: [],
+    analyticsSummary: null,
+    predictionQuality: null,
+    predictionAttention: [],
+    auditLogs: [],
+    tasks: [],
+  });
+  const [selectedAlert, setSelectedAlert] = useState<OperationAlert | null>(null);
+  const [alertDetail, setAlertDetail] = useState<OperationAlertDetail | null>(null);
+  const [aiExplanation, setAiExplanation] = useState<OperationAlertExplanationResponse | null>(null);
+  const [savedAiExplanations, setSavedAiExplanations] = useState<AiExplanation[]>([]);
+  const [selectedSavedAiExplanation, setSelectedSavedAiExplanation] = useState<AiExplanation | null>(null);
+  const [isAiDialogOpen, setIsAiDialogOpen] = useState(false);
+  const [isTaskDialogOpen, setIsTaskDialogOpen] = useState(false);
+  const [taskCompletionTarget, setTaskCompletionTarget] = useState<Task | null>(null);
+  const [pendingAction, setPendingAction] = useState<AvailableAction | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isDetailLoading, setIsDetailLoading] = useState(false);
+  const [isActionSubmitting, setIsActionSubmitting] = useState(false);
+  const [isAiSubmitting, setIsAiSubmitting] = useState(false);
+  const [isTaskSubmitting, setIsTaskSubmitting] = useState(false);
+  const [isTaskCompletionSubmitting, setIsTaskCompletionSubmitting] = useState(false);
+  const [updatingTaskId, setUpdatingTaskId] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [taskError, setTaskError] = useState<string | null>(null);
+  const [taskCompletionError, setTaskCompletionError] = useState<string | null>(null);
+  const [taskWorkflowError, setTaskWorkflowError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    function handleHashChange() {
+      setActivePage(getPageFromHash());
+    }
+
+    window.addEventListener("hashchange", handleHashChange);
+    return () => window.removeEventListener("hashchange", handleHashChange);
+  }, []);
+
+  useEffect(() => {
+    let ignore = false;
+
+    async function loadDashboard() {
+      try {
+        setIsLoading(true);
+        setError(null);
+        const nextData = await loadAppData();
+
+        if (ignore) {
+          return;
+        }
+
+        setData(nextData);
+        setSelectedAlert(nextData.alerts[0] ?? nextData.dashboard.alerts[0] ?? null);
+      } catch (loadError) {
+        if (!ignore) {
+          setError(getErrorMessage(loadError, "Не удалось загрузить данные"));
+        }
+      } finally {
+        if (!ignore) {
+          setIsLoading(false);
+        }
+      }
+    }
+
+    void loadDashboard();
+
+    return () => {
+      ignore = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!selectedAlert) {
+      setAlertDetail(null);
+      setSavedAiExplanations([]);
+      setSelectedSavedAiExplanation(null);
+      return;
+    }
+
+    const alert = selectedAlert;
+    let ignore = false;
+
+    async function loadDetail() {
+      try {
+        setIsDetailLoading(true);
+        setError(null);
+        const [detail, explanations] = await Promise.all([
+          fetchOperationAlertDetail(alert.source_table, alert.source_id),
+          fetchAiExplanations(alert.source_table, alert.source_id, 5),
+        ]);
+
+        if (!ignore) {
+          setAlertDetail(detail);
+          setSavedAiExplanations(explanations);
+          setSelectedSavedAiExplanation(explanations[0] ?? null);
+        }
+      } catch (loadError) {
+        if (!ignore) {
+          setError(getErrorMessage(loadError, "Не удалось загрузить алерт"));
+        }
+      } finally {
+        if (!ignore) {
+          setIsDetailLoading(false);
+        }
+      }
+    }
+
+    void loadDetail();
+
+    return () => {
+      ignore = true;
+    };
+  }, [selectedAlert]);
+
+  function handleNavigate(page: PageKey) {
+    window.location.hash = page;
+    setActivePage(page);
+  }
+
+  function handleSelectAlert(alert: OperationAlert) {
+    startTransition(() => {
+      setSelectedAlert(alert);
+      setAlertDetail(null);
+      setAiExplanation(null);
+      setSavedAiExplanations([]);
+      setSelectedSavedAiExplanation(null);
+      setAiError(null);
+      setNotice(null);
+    });
+  }
+
+  function handleActionSelect(action: AvailableAction) {
+    setActionError(null);
+    setPendingAction(action);
+  }
+
+  function handleAiExplainOpen() {
+    setAiError(null);
+    setIsAiDialogOpen(true);
+  }
+
+  async function handleAiSubmit(values: AiSubmitValues) {
+    if (!alertDetail) {
+      return;
+    }
+
+    try {
+      setIsAiSubmitting(true);
+      setAiError(null);
+      const response = await explainOperationAlert(
+        alertDetail.alert.source_table,
+        alertDetail.alert.source_id,
+        {
+          question: cleanOptional(values.question),
+          dry_run: false,
+          include_prompt: false,
+          save_result: true,
+        },
+      );
+
+      setAiExplanation(response);
+      if (response.ai_explanation_id) {
+        const explanations = await fetchAiExplanations(
+          alertDetail.alert.source_table,
+          alertDetail.alert.source_id,
+          5,
+        );
+        setSavedAiExplanations(explanations);
+        setSelectedSavedAiExplanation(
+          explanations.find((item) => item.ai_explanation_id === response.ai_explanation_id)
+            ?? explanations[0]
+            ?? null,
+        );
+      }
+      setIsAiDialogOpen(false);
+      setNotice("AI-разбор сформирован. Токены списаны только за этот запрос.");
+    } catch (submitError) {
+      setAiError(getErrorMessage(submitError, "Не удалось получить AI-разбор"));
+    } finally {
+      setIsAiSubmitting(false);
+    }
+  }
+
+  function handleTaskCreateOpen() {
+    if (!alertDetail) {
+      return;
+    }
+
+    setTaskError(null);
+    setIsTaskDialogOpen(true);
+  }
+
+  async function handleTaskSubmit(values: TaskSubmitValues) {
+    if (!alertDetail) {
+      return;
+    }
+
+    try {
+      setIsTaskSubmitting(true);
+      setTaskError(null);
+
+      const task = await createTask({
+        source_table: alertDetail.alert.source_table,
+        source_id: alertDetail.alert.source_id,
+        ai_explanation_id: aiExplanation?.ai_explanation_id
+          ?? selectedSavedAiExplanation?.ai_explanation_id
+          ?? undefined,
+        title: values.title.trim(),
+        description: cleanOptional(values.description),
+        priority: values.priority,
+        assigned_to: cleanOptional(values.assignedTo),
+        created_by: cleanOptional(values.createdBy),
+        due_date: cleanOptional(values.dueDate),
+      });
+      const nextData = await loadAppData();
+
+      setData(nextData);
+      setIsTaskDialogOpen(false);
+      setNotice(`Задача №${task.task_id} создана и связана с текущим сигналом.`);
+      handleNavigate("tasks");
+    } catch (submitError) {
+      setTaskError(getErrorMessage(submitError, "Не удалось создать задачу"));
+    } finally {
+      setIsTaskSubmitting(false);
+    }
+  }
+
+  async function handleTaskStatusChange(task: Task, status: string) {
+    if (task.status === status) {
+      return;
+    }
+    if (status === "Выполнена") {
+      setTaskCompletionError(null);
+      setTaskCompletionTarget(task);
+      return;
+    }
+
+    try {
+      setUpdatingTaskId(task.task_id);
+      setTaskWorkflowError(null);
+      setNotice(null);
+      await updateTask(task.task_id, {
+        status,
+        actor: "operator",
+        comment: `Статус задачи изменен с "${task.status}" на "${status}" через панель задач.`,
+      });
+      const nextData = await loadAppData();
+
+      setData(nextData);
+      setNotice(`Статус задачи №${task.task_id} обновлен: ${status}.`);
+    } catch (submitError) {
+      setTaskWorkflowError(getErrorMessage(submitError, "Не удалось обновить задачу"));
+    } finally {
+      setUpdatingTaskId(null);
+    }
+  }
+
+  async function handleTaskComplete(values: TaskCompletionSubmitValues) {
+    if (!taskCompletionTarget) {
+      return;
+    }
+
+    try {
+      setIsTaskCompletionSubmitting(true);
+      setTaskCompletionError(null);
+      setNotice(null);
+      const response = await completeTask(taskCompletionTarget.task_id, {
+        result: values.result.trim(),
+        source_resolution: values.sourceResolution,
+        actor: cleanOptional(values.actor),
+        comment: cleanOptional(values.comment),
+      });
+      const nextData = await loadAppData();
+
+      setData(nextData);
+      setTaskCompletionTarget(null);
+      setNotice(buildTaskCompletionNotice(response.source_resolution, response.task.task_id));
+    } catch (submitError) {
+      setTaskCompletionError(getErrorMessage(submitError, "Не удалось завершить задачу"));
+    } finally {
+      setIsTaskCompletionSubmitting(false);
+    }
+  }
+
+  async function handleSaveAggregatePrediction(aggregateId: number): Promise<AggregatePrediction> {
+    const prediction = await saveAggregatePrediction(aggregateId);
+    const nextData = await loadAppData();
+
+    setData(nextData);
+    return prediction;
+  }
+
+  async function handleActionSubmit(values: ActionSubmitValues) {
+    if (!pendingAction || !alertDetail) {
+      return;
+    }
+
+    if (!pendingAction.target_status) {
+      setActionError("Backend не передал целевой статус для этого действия.");
+      return;
+    }
+
+    try {
+      setIsActionSubmitting(true);
+      setActionError(null);
+      setError(null);
+
+      const response = await executeOperationAction({
+        action_type: pendingAction.action_type,
+        source_id: alertDetail.alert.source_id,
+        target_status: pendingAction.target_status,
+        actor: cleanOptional(values.actor),
+        comment: cleanOptional(values.comment),
+        result: cleanOptional(values.result),
+        completed_date: cleanOptional(values.completedDate),
+      });
+      const nextData = await loadAppData();
+
+      setAlertDetail(response.alert_detail);
+      setSelectedAlert(response.alert_detail.alert);
+      setData(nextData);
+      setPendingAction(null);
+      setNotice("Статус обновлён, событие записано в журнал аудита.");
+    } catch (submitError) {
+      setActionError(getErrorMessage(submitError, "Не удалось выполнить действие"));
+    } finally {
+      setIsActionSubmitting(false);
+    }
+  }
+
+  const page = renderPage({
+    activePage,
+    data,
+    alertDetail,
+    isDetailLoading,
+    isLoading,
+    selectedAlert,
+    aiExplanation,
+    savedAiExplanations,
+    selectedSavedAiExplanation,
+    onActionSelect: handleActionSelect,
+    onAiExplain: handleAiExplainOpen,
+    onSavedAiSelect: setSelectedSavedAiExplanation,
+    onOpenAlertsPage: () => handleNavigate("alerts"),
+    onSelectAlert: handleSelectAlert,
+    onTaskStatusChange: handleTaskStatusChange,
+    onTaskCreate: handleTaskCreateOpen,
+    onSavePrediction: handleSaveAggregatePrediction,
+    taskWorkflowError,
+    updatingTaskId,
+  });
+
+  return (
+    <div className="app-frame">
+      <AppNavigation
+        activePage={activePage}
+        onNavigate={handleNavigate}
+        systemStatus={data.systemStatus}
+      />
+
+      <main className="app-shell">
+        <div className="ambient ambient-one" />
+        <div className="ambient ambient-two" />
+
+        {error ? <div className="error-card">{error}</div> : null}
+        {notice ? <div className="success-card">{notice}</div> : null}
+
+        {page}
+
+        <ActionDialog
+          action={pendingAction}
+          alertTitle={alertDetail?.alert.title ?? null}
+          error={actionError}
+          isSubmitting={isActionSubmitting}
+          onClose={() => setPendingAction(null)}
+          onSubmit={handleActionSubmit}
+        />
+
+        <AiDialog
+          alertTitle={alertDetail?.alert.title ?? null}
+          error={aiError}
+          isOpen={isAiDialogOpen}
+          isSubmitting={isAiSubmitting}
+          onClose={() => setIsAiDialogOpen(false)}
+          onSubmit={handleAiSubmit}
+        />
+
+        <TaskDialog
+          defaultDescription={buildTaskDefaultDescription(
+            alertDetail,
+            aiExplanation,
+            selectedSavedAiExplanation,
+          )}
+          defaultTitle={buildTaskDefaultTitle(alertDetail)}
+          error={taskError}
+          isOpen={isTaskDialogOpen}
+          isSubmitting={isTaskSubmitting}
+          onClose={() => setIsTaskDialogOpen(false)}
+          onSubmit={handleTaskSubmit}
+        />
+
+        <TaskCompletionDialog
+          error={taskCompletionError}
+          isSubmitting={isTaskCompletionSubmitting}
+          onClose={() => setTaskCompletionTarget(null)}
+          onSubmit={handleTaskComplete}
+          task={taskCompletionTarget}
+        />
+      </main>
+    </div>
+  );
+}
+
+function renderPage({
+  activePage,
+  data,
+  alertDetail,
+  isDetailLoading,
+  isLoading,
+  selectedAlert,
+  aiExplanation,
+  savedAiExplanations,
+  selectedSavedAiExplanation,
+  onActionSelect,
+  onAiExplain,
+  onSavedAiSelect,
+  onOpenAlertsPage,
+  onSelectAlert,
+  onTaskStatusChange,
+  onTaskCreate,
+  onSavePrediction,
+  taskWorkflowError,
+  updatingTaskId,
+}: {
+  activePage: PageKey;
+  data: AppState;
+  alertDetail: OperationAlertDetail | null;
+  isDetailLoading: boolean;
+  isLoading: boolean;
+  selectedAlert: OperationAlert | null;
+  aiExplanation: OperationAlertExplanationResponse | null;
+  savedAiExplanations: AiExplanation[];
+  selectedSavedAiExplanation: AiExplanation | null;
+  onActionSelect: (action: AvailableAction) => void;
+  onAiExplain: () => void;
+  onSavedAiSelect: (explanation: AiExplanation) => void;
+  onOpenAlertsPage: () => void;
+  onSelectAlert: (alert: OperationAlert) => void;
+  onTaskStatusChange: (task: Task, status: string) => void;
+  onTaskCreate: () => void;
+  onSavePrediction: (aggregateId: number) => Promise<AggregatePrediction>;
+  taskWorkflowError: string | null;
+  updatingTaskId: number | null;
+}) {
+  if (activePage === "alerts") {
+    return (
+      <AlertsPage
+        alertDetail={alertDetail}
+        aiExplanation={aiExplanation}
+        alerts={data.alerts}
+        isDetailLoading={isDetailLoading}
+        isLoading={isLoading}
+        savedAiExplanations={savedAiExplanations}
+        selectedSavedAiExplanation={selectedSavedAiExplanation}
+        onAiExplain={onAiExplain}
+        onActionSelect={onActionSelect}
+        onSavedAiSelect={onSavedAiSelect}
+        onSelectAlert={onSelectAlert}
+        onTaskCreate={onTaskCreate}
+        selectedAlert={selectedAlert}
+      />
+    );
+  }
+
+  if (activePage === "tasks") {
+    return (
+      <TasksPage
+        auditLogs={data.auditLogs}
+        error={taskWorkflowError}
+        onStatusChange={onTaskStatusChange}
+        tasks={data.tasks}
+        updatingTaskId={updatingTaskId}
+      />
+    );
+  }
+
+  if (activePage === "fleet") {
+    return <FleetPage aggregates={data.aggregates} aircraft={data.aircraft} />;
+  }
+
+  if (activePage === "analytics") {
+    return (
+        <AnalyticsPage
+          aggregates={data.aggregates}
+          fetchAnalysisResults={fetchAggregateAnalysisResults}
+          fetchDegradationChart={fetchAggregateDegradationChart}
+          fetchTelemetry={fetchAggregateTelemetry}
+        predictionAttention={data.predictionAttention}
+        predictionQuality={data.predictionQuality}
+        savePrediction={onSavePrediction}
+      />
+    );
+  }
+
+  if (activePage === "about") {
+    return <AboutPage />;
+  }
+
+  return (
+    <DashboardPage
+      aircraft={data.aircraft}
+      aggregates={data.aggregates}
+      alerts={data.dashboard?.alerts ?? data.alerts}
+      analytics={data.analyticsSummary}
+      isLoading={isLoading}
+      onOpenAlertsPage={onOpenAlertsPage}
+      onSelectAlert={onSelectAlert}
+      selectedAlert={selectedAlert}
+      summary={data.dashboard?.summary ?? null}
+      systemStatus={data.systemStatus}
+    />
+  );
+}
+
+async function loadAppData(): Promise<LoadedAppState> {
+  const [
+    systemStatus,
+    dashboard,
+    alerts,
+    aircraft,
+    aggregates,
+    analyticsSummary,
+    predictionQuality,
+    predictionAttention,
+    auditLogs,
+    tasks,
+  ] = await Promise.all([
+    fetchSystemStatus(),
+    fetchOperationDashboard(6),
+    fetchOperationAlerts(100),
+    fetchAircraft(200),
+    fetchAggregates(300),
+    fetchAnalyticsSummary(),
+    fetchPredictionQuality(),
+    fetchPredictionAttention(20),
+    fetchAuditLogs(50),
+    fetchTasks(100),
+  ]);
+
+  return {
+    systemStatus,
+    dashboard,
+    alerts,
+    aircraft,
+    aggregates,
+    analyticsSummary,
+    predictionQuality,
+    predictionAttention,
+    auditLogs,
+    tasks,
+  };
+}
+
+function buildTaskDefaultTitle(alertDetail: OperationAlertDetail | null) {
+  if (!alertDetail) {
+    return "";
+  }
+
+  return `Проверить сигнал: ${alertDetail.alert.title}`;
+}
+
+function buildTaskDefaultDescription(
+  alertDetail: OperationAlertDetail | null,
+  aiExplanation: OperationAlertExplanationResponse | null,
+  savedAiExplanation: AiExplanation | null,
+) {
+  if (!alertDetail) {
+    return "";
+  }
+
+  aiExplanation = aiExplanation ?? savedAiExplanationToResponse(savedAiExplanation);
+  const parts = [
+    alertDetail.alert.description,
+    aiExplanation?.answer ? `AI-разбор:\n${aiExplanation.answer}` : "",
+  ].filter(Boolean);
+
+  return parts.join("\n\n");
+}
+
+function savedAiExplanationToResponse(
+  explanation: AiExplanation | null,
+): OperationAlertExplanationResponse | null {
+  if (!explanation) {
+    return null;
+  }
+
+  return {
+    ai_explanation_id: explanation.ai_explanation_id,
+    source_table: explanation.source_table,
+    source_id: explanation.source_id,
+    alert_type: explanation.alert_type ?? "",
+    severity: explanation.severity ?? "",
+    answer: explanation.answer,
+    prompt: null,
+    dry_run: false,
+    gigachat_configured: true,
+  };
+}
+
+function cleanOptional(value: string) {
+  const cleaned = value.trim();
+  return cleaned ? cleaned : undefined;
+}
+
+function getPageFromHash(): PageKey {
+  const rawHash = window.location.hash.replace("#", "");
+  if (rawHash === "aggregates") {
+    return "fleet";
+  }
+  if (rawHash === "audit") {
+    return "tasks";
+  }
+
+  const hash = rawHash as PageKey;
+  return pageKeys.includes(hash) ? hash : "dashboard";
+}
+
+function buildTaskCompletionNotice(sourceResolution: string, taskId: number) {
+  if (sourceResolution === "close_failure") {
+    return `Задача №${taskId} завершена, связанный отказ переведен в статус "Закрыт".`;
+  }
+  return `Задача №${taskId} завершена, исходное событие оставлено без автоматического закрытия.`;
+}
+
+function getErrorMessage(error: unknown, fallback: string) {
+  return error instanceof Error ? error.message : fallback;
+}
