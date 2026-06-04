@@ -85,6 +85,7 @@ export function AnalyticsPage({
   fetchAnalysisResults,
   fetchDegradationChart,
   savePrediction,
+  canOperate,
 }: {
   predictionAttention: PredictionAttentionItem[];
   predictionQuality: PredictionQuality | null;
@@ -97,6 +98,7 @@ export function AnalyticsPage({
     cycleNumber?: number,
   ) => Promise<DegradationChart>;
   savePrediction: (aggregateId: number) => Promise<AggregatePrediction>;
+  canOperate: boolean;
 }) {
   const [selectedAggregateId, setSelectedAggregateId] = useState<number | null>(null);
   const [selectedSensor, setSelectedSensor] = useState<SensorKey>("sensor_4");
@@ -237,27 +239,15 @@ export function AnalyticsPage({
               ))}
             </select>
           </label>
-
-          <div className="prediction-action-card">
-            <button
-              className="primary-button"
-              disabled={selectedAggregateId === null || isPredictionSaving}
-              onClick={handleSavePrediction}
-              type="button"
-            >
-              {isPredictionSaving ? "Расчёт..." : "Рассчитать и сохранить прогноз"}
-            </button>
-            <small>
-              Сохраняет ML-прогноз по последнему циклу или показывает уже сохранённый результат.
-            </small>
-          </div>
         </div>
 
         {predictionActionMessage ? <div className="success-card">{predictionActionMessage}</div> : null}
         {predictionActionError ? <div className="error-card">{predictionActionError}</div> : null}
 
         <div className="telemetry-lab-layout">
-          <aside className="telemetry-context-card">
+          {telemetryError ? <div className="error-card telemetry-lab-wide">{telemetryError}</div> : null}
+
+          <aside className="telemetry-context-card telemetry-context-panel">
             <div className="telemetry-context-main">
               <p className="eyebrow">Контекст</p>
               <h3>{selectedAggregate?.serial_number ?? "Нет агрегата с телеметрией"}</h3>
@@ -285,50 +275,49 @@ export function AnalyticsPage({
                   индекс деградации
                 </span>
               </div>
-            </div>
 
-            <div className="sensor-chip-grid">
-              {sensorOptions.map((sensor) => (
+              <div className="prediction-action-card context-prediction-action">
                 <button
-                  className={`sensor-chip ${selectedSensor === sensor.key ? "sensor-chip-active" : ""}`}
-                  key={sensor.key}
+                  className="primary-button"
+                  disabled={selectedAggregateId === null || isPredictionSaving || !canOperate}
+                  onClick={handleSavePrediction}
                   type="button"
-                  onClick={() => setSelectedSensor(sensor.key)}
                 >
-                  <strong>{sensor.label}</strong>
-                  <span>{sensor.key}</span>
+                  {isPredictionSaving ? "Расчёт..." : "Рассчитать и сохранить прогноз"}
                 </button>
-              ))}
+                <small>
+                  {canOperate
+                    ? "Сохраняет ML-прогноз по последнему циклу или показывает уже сохранённый результат."
+                    : "Сохранение прогноза доступно инженеру или администратору."}
+                </small>
+              </div>
             </div>
           </aside>
 
-          <div className="telemetry-chart-stack">
-            {telemetryError ? <div className="error-card">{telemetryError}</div> : null}
-            {isTelemetryLoading ? <div className="chart-card skeleton-block" /> : null}
+          {isTelemetryLoading ? (
+            <div className="chart-card skeleton-block telemetry-lab-wide" />
+          ) : (
+            <>
+              <SensorTrendPanel
+                emptyText="Нет телеметрии для выбранного агрегата."
+                points={sensorPoints}
+                selectedSensor={selectedSensor}
+                subtitle={getSensorDescription(selectedSensor)}
+              />
 
-            {!isTelemetryLoading ? (
-              <>
-                <LineChart
-                  emptyText="Нет телеметрии для выбранного агрегата."
-                  points={sensorPoints}
-                  subtitle={getSensorDescription(selectedSensor)}
-                  title={`Сенсорный тренд: ${selectedSensor}`}
-                  tone="cyan"
-                  yLabel="значение сенсора"
-                />
+              <RulHistoryPanel
+                degradationChart={degradationChart}
+                items={rulHistory}
+                latestAnalysis={latestAnalysis}
+              />
 
-                <ContributionBars
-                  items={sensorContributions}
-                />
-
-                <RulHistoryPanel
-                  degradationChart={degradationChart}
-                  items={rulHistory}
-                  latestAnalysis={latestAnalysis}
-                />
-              </>
-            ) : null}
-          </div>
+              <ContributionBars
+                items={sensorContributions}
+                onSensorSelect={setSelectedSensor}
+                selectedSensor={selectedSensor}
+              />
+            </>
+          )}
         </div>
       </section>
 
@@ -374,8 +363,8 @@ function PredictionQualityPanel({ quality }: { quality: PredictionQuality | null
     <section className="quality-panel">
       <div className="quality-heading">
         <div>
-          <p className="eyebrow">Model quality</p>
-          <h2>Качество baseline-прогноза</h2>
+          <p className="eyebrow">ML quality</p>
+          <h2>Качество ML-прогноза RUL</h2>
         </div>
         <span>{quality?.latest_evaluated_at ? formatDate(quality.latest_evaluated_at) : "нет оценки"}</span>
       </div>
@@ -522,6 +511,55 @@ function LineChart({
   );
 }
 
+function SensorTrendPanel({
+  emptyText,
+  points,
+  selectedSensor,
+  subtitle,
+}: {
+  emptyText: string;
+  points: ChartPoint[];
+  selectedSensor: SensorKey;
+  subtitle: string;
+}) {
+  const chart = buildSvgChart(points);
+
+  return (
+    <article className="chart-card sensor-trend-card">
+      <div className="chart-heading">
+        <div>
+          <h3>{`Сенсорный тренд: ${selectedSensor}`}</h3>
+          <p>{subtitle}</p>
+        </div>
+        <span>значение сенсора</span>
+      </div>
+
+      {chart ? (
+        <svg className="line-chart line-chart-cyan" viewBox="0 0 720 260" role="img">
+          <defs>
+            <linearGradient id="sensor-trend-area-cyan" x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0%" stopColor="currentColor" stopOpacity="0.24" />
+              <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <path className="line-chart-grid" d="M52 36 H690 M52 92 H690 M52 148 H690 M52 204 H690" />
+          <path className="line-chart-area" d={chart.areaPath} fill="url(#sensor-trend-area-cyan)" />
+          <polyline className="line-chart-line" points={chart.polyline} />
+          {chart.dots.map((point) => (
+            <circle cx={point.x} cy={point.y} key={`${point.x}-${point.y}`} r="4" />
+          ))}
+          <text x="52" y="236">{chart.minX}</text>
+          <text x="690" y="236" textAnchor="end">{chart.maxX}</text>
+          <text x="52" y="28">{formatNumeric(chart.maxY)}</text>
+          <text x="52" y="220">{formatNumeric(chart.minY)}</text>
+        </svg>
+      ) : (
+        <p className="empty-state">{emptyText}</p>
+      )}
+    </article>
+  );
+}
+
 function buildTelemetryPoints(records: TelemetryRecord[], sensor: SensorKey): ChartPoint[] {
   return records
     .map((record) => ({
@@ -607,8 +645,12 @@ function getSensorDescription(sensor: SensorKey) {
 
 function ContributionBars({
   items,
+  onSensorSelect,
+  selectedSensor,
 }: {
   items: SensorContribution[];
+  onSensorSelect: (sensor: SensorKey) => void;
+  selectedSensor: SensorKey;
 }) {
   const maxValue = Math.max(...items.map((item) => item.value), 1);
 
@@ -624,7 +666,12 @@ function ContributionBars({
       {items.length ? (
         <div className="contribution-bars">
           {items.map((item) => (
-            <div className="contribution-row" key={item.key}>
+            <button
+              className={`contribution-row contribution-button ${selectedSensor === item.key ? "contribution-button-active" : ""}`}
+              key={item.key}
+              onClick={() => onSensorSelect(item.key)}
+              type="button"
+            >
               <span>
                 <strong>{item.label}</strong>
                 {item.key}
@@ -633,7 +680,7 @@ function ContributionBars({
                 <i style={{ width: `${Math.max((item.value / maxValue) * 100, item.value ? 8 : 0)}%` }} />
               </div>
               <b>{Math.round(item.value)}</b>
-            </div>
+            </button>
           ))}
         </div>
       ) : (

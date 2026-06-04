@@ -20,6 +20,7 @@ export function DetailPanel({
   onAiExplain,
   onSavedAiSelect,
   onTaskCreate,
+  canOperate,
 }: {
   detail: OperationAlertDetail | null;
   selectedAlert: OperationAlert | null;
@@ -31,6 +32,7 @@ export function DetailPanel({
   onAiExplain: () => void;
   onSavedAiSelect: (explanation: AiExplanation) => void;
   onTaskCreate: () => void;
+  canOperate: boolean;
 }) {
   if (!selectedAlert) {
     return (
@@ -90,11 +92,12 @@ export function DetailPanel({
         onAiExplain={onAiExplain}
         onSavedAiSelect={onSavedAiSelect}
         onTaskCreate={onTaskCreate}
+        canOperate={canOperate}
         savedAiExplanations={savedAiExplanations}
         selectedSavedAiExplanation={selectedSavedAiExplanation}
       />
 
-      <ActionDock actions={detail.available_actions} onActionSelect={onActionSelect} />
+      <ActionDock actions={detail.available_actions} canOperate={canOperate} onActionSelect={onActionSelect} />
     </section>
   );
 }
@@ -291,9 +294,11 @@ function Timeline({ events }: { events: TimelineEvent[] }) {
 
 function ActionDock({
   actions,
+  canOperate,
   onActionSelect,
 }: {
   actions: AvailableAction[];
+  canOperate: boolean;
   onActionSelect: (action: AvailableAction) => void;
 }) {
   return (
@@ -304,6 +309,7 @@ function ActionDock({
           {actions.map((action) => (
             <button
               className="action-button"
+              disabled={!canOperate}
               key={`${action.action_type}-${action.target_status}`}
               onClick={() => onActionSelect(action)}
               type="button"
@@ -316,6 +322,9 @@ function ActionDock({
       ) : (
         <p className="muted">Для этого события нет доступных workflow-действий.</p>
       )}
+      {!canOperate && actions.length ? (
+        <p className="panel-footnote">Режим наблюдателя: workflow-действия доступны инженеру или администратору.</p>
+      ) : null}
     </section>
   );
 }
@@ -369,6 +378,7 @@ function AiInsight({
   onAiExplain,
   onSavedAiSelect,
   onTaskCreate,
+  canOperate,
   savedAiExplanations,
   selectedSavedAiExplanation,
 }: {
@@ -378,6 +388,7 @@ function AiInsight({
   onAiExplain: () => void;
   onSavedAiSelect: (explanation: AiExplanation) => void;
   onTaskCreate: () => void;
+  canOperate: boolean;
   savedAiExplanations: AiExplanation[];
   selectedSavedAiExplanation: AiExplanation | null;
 }) {
@@ -403,10 +414,10 @@ function AiInsight({
           ) : null}
           <div className="ai-answer">{answer}</div>
           <div className="ai-followup-actions">
-            <button className="primary-button" onClick={onTaskCreate} type="button">
+            <button className="primary-button" disabled={!canOperate} onClick={onTaskCreate} type="button">
               Создать задачу
             </button>
-            <button className="ghost-button" onClick={onAiExplain} type="button">
+            <button className="ghost-button" disabled={!canOperate} onClick={onAiExplain} type="button">
               Новый AI-разбор
             </button>
           </div>
@@ -417,9 +428,13 @@ function AiInsight({
           )}
         </div>
       ) : (
-        <button className="ai-explain-button" onClick={onAiExplain} type="button">
+        <button className="ai-explain-button" disabled={!canOperate} onClick={onAiExplain} type="button">
           Сформировать AI-разбор
-          <small>Запрос к GigaChat только после подтверждения</small>
+          <small>
+            {canOperate
+              ? "Запрос к GigaChat только после подтверждения"
+              : "Доступно инженеру или администратору"}
+          </small>
         </button>
       )}
     </section>

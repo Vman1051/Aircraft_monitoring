@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
+from src.api.auth_dependencies import ROLE_OPERATOR, require_min_role
 from src.api.schemas.operations import (
     OperationActionExecuteRequest,
     OperationActionExecuteResponse,
@@ -19,7 +20,7 @@ from src.api.schemas.operations import (
     OperationTimelineEvent,
 )
 from src.database.connection import get_db
-from src.database.models import Aircraft, Aggregate, AnalysisResult, AuditLog, FailureEvent, Flight, MaintenanceEvent, Task
+from src.database.models import Aircraft, Aggregate, AnalysisResult, AuditLog, FailureEvent, Flight, MaintenanceEvent, Task, User
 from src.services.status_update_service import update_failure_event_status, update_maintenance_event_status
 from src.services.status_workflow import (
     MAINTENANCE_STATUS_COMPLETED,
@@ -89,11 +90,12 @@ def list_operation_alerts(
 def execute_operation_action(
     request: OperationActionExecuteRequest,
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_min_role(ROLE_OPERATOR)),
 ) -> OperationActionExecuteResponse:
     if request.action_type == "update_failure_status":
-        return _execute_failure_status_action(db, request)
+        return _execute_failure_status_action(db, request, current_user)
     if request.action_type == "update_maintenance_status":
-        return _execute_maintenance_status_action(db, request)
+        return _execute_maintenance_status_action(db, request, current_user)
     raise HTTPException(status_code=400, detail="Unsupported action_type")
 
 
@@ -127,6 +129,7 @@ def list_operation_timeline(
 def _execute_failure_status_action(
     db: Session,
     request: OperationActionExecuteRequest,
+    current_user: User,
 ) -> OperationActionExecuteResponse:
     failure = db.get(FailureEvent, request.source_id)
     if failure is None:
@@ -137,7 +140,8 @@ def _execute_failure_status_action(
             db,
             failure,
             status=request.target_status,
-            actor=request.actor,
+            actor_user_id=current_user.user_id,
+            actor=current_user.full_name or current_user.username,
             comment=request.comment,
         )
     except ValueError as exc:
@@ -157,6 +161,7 @@ def _execute_failure_status_action(
 def _execute_maintenance_status_action(
     db: Session,
     request: OperationActionExecuteRequest,
+    current_user: User,
 ) -> OperationActionExecuteResponse:
     maintenance = db.get(MaintenanceEvent, request.source_id)
     if maintenance is None:
@@ -169,7 +174,8 @@ def _execute_maintenance_status_action(
             status=request.target_status,
             result=request.result,
             completed_date=request.completed_date,
-            actor=request.actor,
+            actor_user_id=current_user.user_id,
+            actor=current_user.full_name or current_user.username,
             comment=request.comment,
         )
     except ValueError as exc:
@@ -1473,7 +1479,9 @@ def _serialize_task(task: Task) -> dict[str, Any]:
         "description": task.description,
         "priority": task.priority,
         "status": task.status,
+        "assigned_user_id": task.assigned_user_id,
         "assigned_to": task.assigned_to,
+        "created_by_user_id": task.created_by_user_id,
         "created_by": task.created_by,
         "due_date": _to_iso(task.due_date),
         "completion_result": task.completion_result,

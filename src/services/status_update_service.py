@@ -23,6 +23,7 @@ def update_failure_event_status(
     failure: FailureEvent,
     *,
     status: str,
+    actor_user_id: int | None = None,
     actor: str | None = None,
     comment: str | None = None,
 ) -> FailureEvent:
@@ -38,6 +39,7 @@ def update_failure_event_status(
         field_name="status",
         old_value=old_status,
         new_value=status,
+        actor_user_id=actor_user_id,
         actor=actor,
         comment=comment,
         details={
@@ -59,6 +61,7 @@ def update_maintenance_event_status(
     status: str,
     result: str | None = None,
     completed_date: date | None = None,
+    actor_user_id: int | None = None,
     actor: str | None = None,
     comment: str | None = None,
 ) -> MaintenanceEvent:
@@ -99,6 +102,7 @@ def update_maintenance_event_status(
         field_name="status",
         old_value=old_status,
         new_value=status,
+        actor_user_id=actor_user_id,
         actor=actor,
         comment=comment,
         details={

@@ -135,6 +135,47 @@ button {
   background: rgba(255, 255, 255, 0.055);
 }
 
+.sidebar-user {
+  display: grid;
+  gap: 6px;
+  margin-top: auto;
+  margin-bottom: 14px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.sidebar-user + .sidebar-status {
+  margin-top: 0;
+}
+
+.sidebar-user span {
+  width: fit-content;
+  padding: 4px 9px;
+  border: 1px solid rgba(240, 179, 90, 0.45);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.sidebar-user strong {
+  color: var(--text);
+}
+
+.sidebar-user small {
+  color: var(--muted);
+}
+
+.sidebar-logout {
+  min-height: 34px;
+  margin-top: 8px;
+  padding: 7px 12px;
+}
+
 .app-shell {
   position: relative;
   isolation: isolate;
@@ -398,6 +439,90 @@ button {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
+}
+
+.role-grid,
+.user-admin-layout {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.role-card,
+.user-row-card,
+.user-create-form {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.role-card {
+  padding: 16px;
+}
+
+.role-card span {
+  color: var(--accent);
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.role-card strong {
+  display: block;
+  margin-top: 8px;
+}
+
+.role-card p {
+  margin-bottom: 0;
+}
+
+.user-admin-panel {
+  border-color: rgba(120, 212, 207, 0.32);
+}
+
+.user-admin-layout {
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 0.75fr);
+  align-items: start;
+}
+
+.user-list,
+.user-create-form {
+  display: grid;
+  gap: 10px;
+}
+
+.user-row-card {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  padding: 13px 14px;
+}
+
+.user-row-card span {
+  display: block;
+  color: var(--muted);
+}
+
+.user-row-card b {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--soft);
+  white-space: nowrap;
+}
+
+.user-create-form {
+  padding: 16px;
+}
+
+.user-create-form h3 {
+  margin: 0;
+}
+
+.success-inline {
+  color: #dfffe2;
 }
 
 .about-card {
@@ -1222,8 +1347,7 @@ button {
   align-self: end;
 }
 
-.telemetry-lab-header > .telemetry-select,
-.telemetry-lab-header > .prediction-action-card {
+.telemetry-lab-header > .telemetry-select {
   grid-column: 2;
 }
 
@@ -1253,9 +1377,12 @@ button {
 
 .telemetry-lab-layout {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(280px, 0.92fr) minmax(360px, 1.08fr);
+  grid-template-areas:
+    "context sensor"
+    "rul contribution";
   gap: 18px;
-  align-items: start;
+  align-items: stretch;
 }
 
 .telemetry-context-card,
@@ -1273,7 +1400,19 @@ button {
   padding: 16px;
 }
 
+.telemetry-context-panel {
+  grid-area: context;
+  grid-template-columns: 1fr;
+  height: 100%;
+}
+
+.telemetry-lab-wide {
+  grid-column: 1 / -1;
+}
+
 .telemetry-context-main {
+  display: grid;
+  align-content: start;
   min-width: 0;
 }
 
@@ -1282,6 +1421,10 @@ button {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   margin-top: 18px;
+}
+
+.context-prediction-action {
+  margin-top: 16px;
 }
 
 .telemetry-stat-grid span {
@@ -1313,6 +1456,11 @@ button {
 .telemetry-context-card .sensor-chip-grid {
   grid-template-columns: repeat(3, minmax(86px, 1fr));
   margin-top: 0;
+}
+
+.sensor-trend-card {
+  grid-area: sensor;
+  height: 100%;
 }
 
 .sensor-chip {
@@ -1452,6 +1600,8 @@ button {
 }
 
 .contribution-card {
+  grid-area: contribution;
+  height: 100%;
   min-height: auto;
 }
 
@@ -1466,6 +1616,26 @@ button {
   grid-template-columns: minmax(82px, 0.24fr) minmax(160px, 1fr) 44px;
   gap: 12px;
   align-items: center;
+}
+
+.contribution-button {
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  padding: 4px 6px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  transition: border-color 180ms ease, background 180ms ease, transform 180ms ease;
+}
+
+.contribution-button:hover,
+.contribution-button-active {
+  transform: translateX(2px);
+  border-color: rgba(120, 212, 207, 0.36);
+  background: rgba(120, 212, 207, 0.06);
 }
 
 .contribution-row span {
@@ -1519,6 +1689,8 @@ button {
 }
 
 .rul-history-card {
+  grid-area: rul;
+  height: 100%;
   min-height: auto;
 }
 
@@ -2253,9 +2425,14 @@ button {
   justify-self: start;
 }
 
-.fleet-detail-panel {
+.fleet-detail-stack {
   position: sticky;
   top: 22px;
+  display: grid;
+  gap: 18px;
+}
+
+.fleet-detail-panel {
   display: grid;
   gap: 14px;
   padding: 22px;
@@ -2322,6 +2499,11 @@ button {
   gap: 10px;
 }
 
+.flight-list {
+  display: grid;
+  gap: 10px;
+}
+
 .component-row {
   display: grid;
   gap: 12px;
@@ -2331,7 +2513,23 @@ button {
   background: rgba(255, 255, 255, 0.045);
 }
 
+.flight-row {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 100% 0%, rgba(246, 183, 83, 0.08), transparent 11rem),
+    rgba(255, 255, 255, 0.045);
+}
+
 .component-row > div:first-child {
+  display: grid;
+  gap: 5px;
+}
+
+.flight-row-main {
   display: grid;
   gap: 5px;
 }
@@ -2343,7 +2541,19 @@ button {
   letter-spacing: -0.03em;
 }
 
+.flight-row strong {
+  color: var(--text);
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 1.1rem;
+  letter-spacing: -0.03em;
+}
+
 .component-row small {
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.flight-row small {
   color: var(--muted);
   line-height: 1.45;
 }
@@ -2881,11 +3091,75 @@ button {
 .ghost-button:disabled,
 .primary-button:disabled,
 .icon-button:disabled,
+.action-button:disabled,
+.ai-explain-button:disabled,
 .form-field input:disabled,
 .form-field select:disabled,
 .form-field textarea:disabled {
   cursor: not-allowed;
   opacity: 0.58;
+}
+
+.login-shell {
+  position: relative;
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: 28px;
+  overflow: hidden;
+}
+
+.login-card {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: 18px;
+  width: min(560px, 100%);
+  padding: 34px;
+  border: 1px solid var(--line);
+  border-radius: 34px;
+  background:
+    linear-gradient(135deg, rgba(240, 179, 90, 0.11), rgba(120, 212, 207, 0.12)),
+    var(--panel);
+  box-shadow: var(--shadow-soft);
+}
+
+.login-card h1 {
+  margin: 0;
+  font-family: "Space Grotesk", sans-serif;
+  font-size: clamp(2.2rem, 6vw, 4.8rem);
+  line-height: 0.9;
+  letter-spacing: -0.08em;
+}
+
+.login-card p {
+  margin: 0;
+  color: var(--soft);
+  line-height: 1.7;
+}
+
+.login-card .primary-button {
+  width: fit-content;
+  min-width: 160px;
+}
+
+.login-error {
+  margin-top: 0;
+}
+
+.login-demo-users {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.login-demo-users span {
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 0.84rem;
 }
 
 .empty-state,
@@ -2998,9 +3272,16 @@ button {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .telemetry-lab-header > .telemetry-select,
-  .telemetry-lab-header > .prediction-action-card {
+  .telemetry-lab-header > .telemetry-select {
     grid-column: auto;
+  }
+
+  .telemetry-lab-layout {
+    grid-template-areas:
+      "context"
+      "sensor"
+      "rul"
+      "contribution";
   }
 }
 
@@ -3029,6 +3310,8 @@ button {
   .quality-grid,
   .quality-bias-row,
   .about-grid,
+  .role-grid,
+  .user-admin-layout,
   .insight-grid,
   .side-nav {
     grid-template-columns: 1fr;

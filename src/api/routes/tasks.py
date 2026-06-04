@@ -8,9 +8,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from src.api.auth_dependencies import ROLE_OPERATOR, require_min_role
 from src.api.routes.operations import build_operation_alert_detail
 from src.database.connection import get_db
-from src.database.models import AiExplanation, FailureEvent, Task
+from src.database.models import AiExplanation, FailureEvent, Task, User
 from src.services.audit_service import create_audit_log
 from src.services.status_update_service import update_failure_event_status
 from src.services.status_workflow import FAILURE_STATUS_CLOSED
@@ -42,7 +43,9 @@ class TaskRead(BaseModel):
     description: str | None
     priority: str
     status: str
+    assigned_user_id: int | None
     assigned_to: str | None
+    created_by_user_id: int | None
     created_by: str | None
     due_date: date | None
     completion_result: str | None
@@ -126,10 +129,15 @@ def list_tasks(
 
 
 @router.post("", response_model=TaskRead, status_code=201)
-def create_task(request: TaskCreate, db: Session = Depends(get_db)) -> Task:
+def create_task(
+    request: TaskCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_min_role(ROLE_OPERATOR)),
+) -> Task:
     _validate_priority(request.priority)
     detail = build_operation_alert_detail(db, request.source_table, request.source_id)
     ai_explanation = _get_ai_explanation_or_none(db, request.ai_explanation_id)
+    assigned_user = _get_user_by_username_or_none(db, request.assigned_to)
 
     task = Task(
         source_table=request.source_table,
@@ -141,8 +149,10 @@ def create_task(request: TaskCreate, db: Session = Depends(get_db)) -> Task:
         description=_clean_optional(request.description),
         priority=request.priority,
         status=TASK_STATUS_OPEN,
+        assigned_user_id=assigned_user.user_id if assigned_user else None,
         assigned_to=_clean_optional(request.assigned_to),
-        created_by=_clean_optional(request.created_by),
+        created_by_user_id=current_user.user_id,
+        created_by=_actor_name(current_user),
         due_date=request.due_date,
     )
     db.add(task)
@@ -152,6 +162,7 @@ def create_task(request: TaskCreate, db: Session = Depends(get_db)) -> Task:
         entity_type="task",
         entity_id=task.task_id,
         action="created",
+        actor_user_id=current_user.user_id,
         actor=task.created_by,
         details=_task_audit_details(task),
     )
@@ -169,7 +180,12 @@ def get_task(task_id: int, db: Session = Depends(get_db)) -> Task:
 
 
 @router.post("/{task_id}/complete", response_model=TaskCompleteResponse)
-def complete_task(task_id: int, request: TaskComplete, db: Session = Depends(get_db)) -> TaskCompleteResponse:
+def complete_task(
+    task_id: int,
+    request: TaskComplete,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_min_role(ROLE_OPERATOR)),
+) -> TaskCompleteResponse:
     task = db.get(Task, task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="Task not found")
@@ -189,7 +205,7 @@ def complete_task(task_id: int, request: TaskComplete, db: Session = Depends(get
     task.source_resolution = request.source_resolution
 
     if request.source_resolution == SOURCE_RESOLUTION_CLOSE_FAILURE:
-        source_updated = _close_related_failure(db, task, request)
+        source_updated = _close_related_failure(db, task, request, current_user)
 
     create_audit_log(
         db,
@@ -199,7 +215,8 @@ def complete_task(task_id: int, request: TaskComplete, db: Session = Depends(get
         field_name="status",
         old_value=old_status,
         new_value=TASK_STATUS_DONE,
-        actor=request.actor,
+        actor_user_id=current_user.user_id,
+        actor=_actor_name(current_user),
         comment=request.comment,
         details={
             **_task_audit_details(task),
@@ -221,7 +238,12 @@ def complete_task(task_id: int, request: TaskComplete, db: Session = Depends(get
 
 
 @router.patch("/{task_id}", response_model=TaskRead)
-def update_task(task_id: int, request: TaskUpdate, db: Session = Depends(get_db)) -> Task:
+def update_task(
+    task_id: int,
+    request: TaskUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_min_role(ROLE_OPERATOR)),
+) -> Task:
     task = db.get(Task, task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="Task not found")
@@ -242,7 +264,10 @@ def update_task(task_id: int, request: TaskUpdate, db: Session = Depends(get_db)
         _set_if_changed(task, "status", request.status, changes)
         if request.status != TASK_STATUS_DONE:
             _clear_task_completion(task, changes)
-    _set_if_changed(task, "assigned_to", _clean_optional(request.assigned_to), changes)
+    if request.assigned_to is not None:
+        assigned_user = _get_user_by_username_or_none(db, request.assigned_to)
+        _set_if_changed(task, "assigned_user_id", assigned_user.user_id if assigned_user else None, changes)
+        _set_if_changed(task, "assigned_to", _clean_optional(request.assigned_to), changes)
     if request.due_date is not None:
         _set_if_changed(task, "due_date", request.due_date, changes)
 
@@ -252,7 +277,8 @@ def update_task(task_id: int, request: TaskUpdate, db: Session = Depends(get_db)
             entity_type="task",
             entity_id=task.task_id,
             action="updated",
-            actor=request.actor,
+            actor_user_id=current_user.user_id,
+            actor=_actor_name(current_user),
             comment=request.comment,
             details={
                 "changes": {
@@ -293,7 +319,12 @@ def _validate_source_resolution(source_resolution: str, task: Task) -> None:
         raise HTTPException(status_code=422, detail="close_failure is available only for failure task sources")
 
 
-def _close_related_failure(db: Session, task: Task, request: TaskComplete) -> dict[str, Any]:
+def _close_related_failure(
+    db: Session,
+    task: Task,
+    request: TaskComplete,
+    current_user: User,
+) -> dict[str, Any]:
     failure = db.get(FailureEvent, task.source_id)
     if failure is None:
         raise HTTPException(status_code=404, detail="Related failure event not found")
@@ -305,7 +336,8 @@ def _close_related_failure(db: Session, task: Task, request: TaskComplete) -> di
                 db,
                 failure,
                 status=FAILURE_STATUS_CLOSED,
-                actor=request.actor,
+                actor_user_id=current_user.user_id,
+                actor=_actor_name(current_user),
                 comment=request.comment or request.result,
             )
         except ValueError as exc:
@@ -346,6 +378,17 @@ def _clean_optional(value: str | None) -> str | None:
         return None
     cleaned = value.strip()
     return cleaned or None
+
+
+def _get_user_by_username_or_none(db: Session, username: str | None) -> User | None:
+    cleaned = _clean_optional(username)
+    if cleaned is None:
+        return None
+    return db.scalar(select(User).where(User.username == cleaned))
+
+
+def _actor_name(user: User) -> str:
+    return user.full_name or user.username
 
 
 def _task_audit_details(task: Task) -> dict[str, Any]:

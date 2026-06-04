@@ -6,8 +6,9 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from src.api.auth_dependencies import ROLE_OPERATOR, require_min_role
 from src.database.connection import get_db
-from src.database.models import Aggregate, AnalysisResult, TelemetryRecord
+from src.database.models import Aggregate, AnalysisResult, TelemetryRecord, User
 from src.ml.predictor import AggregateNotFoundError, TelemetryNotFoundError
 from src.services.context_builder import AggregateContextNotFoundError, build_aggregate_overview_context
 from src.services.prediction_service import PredictionRunItem, run_prediction_for_aggregate
@@ -262,7 +263,11 @@ def preview_aggregate_prediction(aggregate_id: int, db: Session = Depends(get_db
 
 
 @router.post("/{aggregate_id}/prediction", response_model=AggregatePredictionRead)
-def save_aggregate_prediction(aggregate_id: int, db: Session = Depends(get_db)) -> AggregatePredictionRead:
+def save_aggregate_prediction(
+    aggregate_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_min_role(ROLE_OPERATOR)),
+) -> AggregatePredictionRead:
     try:
         run_item = run_prediction_for_aggregate(db, aggregate_id, save=True)
     except AggregateNotFoundError as exc:

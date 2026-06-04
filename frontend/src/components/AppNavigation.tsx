@@ -1,4 +1,4 @@
-import type { SystemStatus } from "../types";
+import type { SystemStatus, User } from "../types";
 
 export type PageKey = "dashboard" | "alerts" | "tasks" | "fleet" | "analytics" | "about";
 
@@ -19,11 +19,15 @@ const navItems: NavItem[] = [
 
 export function AppNavigation({
   activePage,
+  currentUser,
   systemStatus,
+  onLogout,
   onNavigate,
 }: {
   activePage: PageKey;
+  currentUser: User;
   systemStatus: SystemStatus | null;
+  onLogout: () => void;
   onNavigate: (page: PageKey) => void;
 }) {
   return (
@@ -50,6 +54,15 @@ export function AppNavigation({
         ))}
       </nav>
 
+      <div className="sidebar-user">
+        <span>{roleLabel(currentUser.role)}</span>
+        <strong>{currentUser.full_name ?? currentUser.username}</strong>
+        <small>@{currentUser.username}</small>
+        <button className="ghost-button sidebar-logout" onClick={onLogout} type="button">
+          Выйти
+        </button>
+      </div>
+
       <div className="sidebar-status">
         <span className={`status-dot status-${systemStatus?.overall_status ?? "unknown"}`} />
         <div>
@@ -59,4 +72,14 @@ export function AppNavigation({
       </div>
     </aside>
   );
+}
+
+function roleLabel(role: User["role"]) {
+  if (role === "admin") {
+    return "Администратор";
+  }
+  if (role === "operator") {
+    return "Инженер";
+  }
+  return "Наблюдатель";
 }

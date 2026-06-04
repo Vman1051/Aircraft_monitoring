@@ -16,6 +16,11 @@ class Settings(BaseSettings):
     app_version: str = "0.1.0"
     debug: bool = Field(default=False, validation_alias="APP_DEBUG")
     api_prefix: str = "/api"
+    secret_key: str = Field(
+        default="dev-change-me-aircraft-monitoring-secret",
+        validation_alias="APP_SECRET_KEY",
+    )
+    access_token_expire_minutes: int = 60 * 8
 
     postgres_host: str = "localhost"
     postgres_port: int = 5432

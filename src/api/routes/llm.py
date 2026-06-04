@@ -2,13 +2,14 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from src.api.auth_dependencies import ROLE_OPERATOR, require_min_role
 from src.core.gigachat_client import (
     GigaChatAPIError,
     GigaChatConfigurationError,
     gigachat_client,
 )
 from src.database.connection import get_db
-from src.database.models import AiExplanation
+from src.database.models import AiExplanation, User
 from src.api.routes.operations import build_operation_alert_detail
 from src.services.context_builder import (
     AggregateContextNotFoundError,
@@ -114,6 +115,7 @@ def explain_aggregate(
     aggregate_id: int,
     request: AggregateExplanationRequest,
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_min_role(ROLE_OPERATOR)),
 ) -> AggregateExplanationResponse:
     context = _get_aggregate_context_or_404(db, aggregate_id)
     prompt = build_aggregate_explanation_prompt(context, question=request.question)
@@ -161,6 +163,7 @@ def explain_failure(
     failure_id: int,
     request: FailureExplanationRequest,
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_min_role(ROLE_OPERATOR)),
 ) -> FailureExplanationResponse:
     context = _get_failure_context_or_404(db, failure_id)
     prompt = build_failure_explanation_prompt(context, question=request.question)
@@ -217,6 +220,7 @@ def explain_operation_alert(
     source_id: int,
     request: OperationAlertExplanationRequest,
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_min_role(ROLE_OPERATOR)),
 ) -> OperationAlertExplanationResponse:
     detail = build_operation_alert_detail(db, source_table, source_id)
     prompt = build_operation_alert_explanation_prompt(detail, question=request.question)
@@ -253,7 +257,8 @@ def explain_operation_alert(
             prompt=prompt,
             answer=answer,
             model_name=gigachat_client.model,
-            created_by=request.created_by,
+            created_by_user_id=current_user.user_id,
+            created_by=current_user.full_name or current_user.username,
         )
         db.add(ai_explanation)
         db.commit()

@@ -1,4 +1,5 @@
 import { startTransition, useEffect, useState } from "react";
+import type { FormEvent } from "react";
 
 import {
   completeTask,
@@ -13,6 +14,8 @@ import {
   fetchAircraft,
   fetchAnalyticsSummary,
   fetchAuditLogs,
+  fetchCurrentUser,
+  fetchFlights,
   fetchOperationAlertDetail,
   fetchOperationAlerts,
   fetchOperationDashboard,
@@ -20,7 +23,9 @@ import {
   fetchPredictionQuality,
   fetchSystemStatus,
   fetchTasks,
+  login as loginRequest,
   saveAggregatePrediction,
+  setAuthToken as setApiAuthToken,
   updateTask,
 } from "./api";
 import { ActionDialog, type ActionSubmitValues } from "./components/ActionDialog";
@@ -42,6 +47,7 @@ import type {
   AnalyticsSummary,
   AuditLog,
   AvailableAction,
+  Flight,
   OperationAlert,
   OperationAlertDetail,
   OperationAlertExplanationResponse,
@@ -50,6 +56,7 @@ import type {
   PredictionQuality,
   SystemStatus,
   Task,
+  User,
 } from "./types";
 
 type AppState = {
@@ -58,6 +65,7 @@ type AppState = {
   alerts: OperationAlert[];
   aircraft: Aircraft[];
   aggregates: Aggregate[];
+  flights: Flight[];
   analyticsSummary: AnalyticsSummary | null;
   predictionQuality: PredictionQuality | null;
   predictionAttention: PredictionAttentionItem[];
@@ -71,6 +79,7 @@ type LoadedAppState = {
   alerts: OperationAlert[];
   aircraft: Aircraft[];
   aggregates: Aggregate[];
+  flights: Flight[];
   analyticsSummary: AnalyticsSummary;
   predictionQuality: PredictionQuality;
   predictionAttention: PredictionAttentionItem[];
@@ -79,15 +88,26 @@ type LoadedAppState = {
 };
 
 const pageKeys: PageKey[] = ["dashboard", "alerts", "tasks", "fleet", "analytics", "about"];
+const authStorageKey = "iam_auth_token";
+const roleRank: Record<User["role"], number> = {
+  viewer: 1,
+  operator: 2,
+  admin: 3,
+};
 
 export default function App() {
   const [activePage, setActivePage] = useState<PageKey>(() => getPageFromHash());
+  const [storedAuthToken, setStoredAuthToken] = useState<string | null>(() =>
+    window.localStorage.getItem(authStorageKey),
+  );
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [data, setData] = useState<AppState>({
     systemStatus: null,
     dashboard: null,
     alerts: [],
     aircraft: [],
     aggregates: [],
+    flights: [],
     analyticsSummary: null,
     predictionQuality: null,
     predictionAttention: [],
@@ -109,7 +129,10 @@ export default function App() {
   const [isAiSubmitting, setIsAiSubmitting] = useState(false);
   const [isTaskSubmitting, setIsTaskSubmitting] = useState(false);
   const [isTaskCompletionSubmitting, setIsTaskCompletionSubmitting] = useState(false);
+  const [isAuthLoading, setIsAuthLoading] = useState(Boolean(storedAuthToken));
+  const [isAuthSubmitting, setIsAuthSubmitting] = useState(false);
   const [updatingTaskId, setUpdatingTaskId] = useState<number | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -117,6 +140,7 @@ export default function App() {
   const [taskCompletionError, setTaskCompletionError] = useState<string | null>(null);
   const [taskWorkflowError, setTaskWorkflowError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const canOperate = currentUser ? hasMinRole(currentUser, "operator") : false;
 
   useEffect(() => {
     function handleHashChange() {
@@ -128,6 +152,50 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    let ignore = false;
+    setApiAuthToken(storedAuthToken);
+
+    async function restoreUser() {
+      if (!storedAuthToken) {
+        setCurrentUser(null);
+        setIsAuthLoading(false);
+        return;
+      }
+
+      try {
+        setIsAuthLoading(true);
+        setAuthError(null);
+        const user = await fetchCurrentUser();
+        if (!ignore) {
+          setCurrentUser(user);
+        }
+      } catch (loadError) {
+        if (!ignore) {
+          window.localStorage.removeItem(authStorageKey);
+          setStoredAuthToken(null);
+          setApiAuthToken(null);
+          setCurrentUser(null);
+          setAuthError(getErrorMessage(loadError, "Сессия истекла. Войдите снова."));
+        }
+      } finally {
+        if (!ignore) {
+          setIsAuthLoading(false);
+        }
+      }
+    }
+
+    void restoreUser();
+
+    return () => {
+      ignore = true;
+    };
+  }, [storedAuthToken]);
+
+  useEffect(() => {
+    if (!currentUser) {
+      return;
+    }
+
     let ignore = false;
 
     async function loadDashboard() {
@@ -158,7 +226,7 @@ export default function App() {
     return () => {
       ignore = true;
     };
-  }, []);
+  }, [currentUser]);
 
   useEffect(() => {
     if (!selectedAlert) {
@@ -221,17 +289,25 @@ export default function App() {
   }
 
   function handleActionSelect(action: AvailableAction) {
+    if (!canOperate) {
+      setActionError("Для workflow-действий нужна роль инженера или администратора.");
+      return;
+    }
     setActionError(null);
     setPendingAction(action);
   }
 
   function handleAiExplainOpen() {
+    if (!canOperate) {
+      setAiError("AI-разбор доступен инженеру или администратору.");
+      return;
+    }
     setAiError(null);
     setIsAiDialogOpen(true);
   }
 
   async function handleAiSubmit(values: AiSubmitValues) {
-    if (!alertDetail) {
+    if (!alertDetail || !currentUser || !canOperate) {
       return;
     }
 
@@ -246,6 +322,7 @@ export default function App() {
           dry_run: false,
           include_prompt: false,
           save_result: true,
+          created_by: currentUser.full_name ?? currentUser.username,
         },
       );
 
@@ -276,13 +353,17 @@ export default function App() {
     if (!alertDetail) {
       return;
     }
+    if (!canOperate) {
+      setTaskError("Создание задач доступно инженеру или администратору.");
+      return;
+    }
 
     setTaskError(null);
     setIsTaskDialogOpen(true);
   }
 
   async function handleTaskSubmit(values: TaskSubmitValues) {
-    if (!alertDetail) {
+    if (!alertDetail || !currentUser || !canOperate) {
       return;
     }
 
@@ -300,7 +381,7 @@ export default function App() {
         description: cleanOptional(values.description),
         priority: values.priority,
         assigned_to: cleanOptional(values.assignedTo),
-        created_by: cleanOptional(values.createdBy),
+        created_by: currentUser.full_name ?? currentUser.username,
         due_date: cleanOptional(values.dueDate),
       });
       const nextData = await loadAppData();
@@ -317,6 +398,10 @@ export default function App() {
   }
 
   async function handleTaskStatusChange(task: Task, status: string) {
+    if (!canOperate || !currentUser) {
+      setTaskWorkflowError("Изменение задач доступно инженеру или администратору.");
+      return;
+    }
     if (task.status === status) {
       return;
     }
@@ -332,7 +417,7 @@ export default function App() {
       setNotice(null);
       await updateTask(task.task_id, {
         status,
-        actor: "operator",
+        actor: currentUser.full_name ?? currentUser.username,
         comment: `Статус задачи изменен с "${task.status}" на "${status}" через панель задач.`,
       });
       const nextData = await loadAppData();
@@ -347,7 +432,7 @@ export default function App() {
   }
 
   async function handleTaskComplete(values: TaskCompletionSubmitValues) {
-    if (!taskCompletionTarget) {
+    if (!taskCompletionTarget || !currentUser || !canOperate) {
       return;
     }
 
@@ -358,7 +443,7 @@ export default function App() {
       const response = await completeTask(taskCompletionTarget.task_id, {
         result: values.result.trim(),
         source_resolution: values.sourceResolution,
-        actor: cleanOptional(values.actor),
+        actor: currentUser.full_name ?? currentUser.username,
         comment: cleanOptional(values.comment),
       });
       const nextData = await loadAppData();
@@ -374,6 +459,9 @@ export default function App() {
   }
 
   async function handleSaveAggregatePrediction(aggregateId: number): Promise<AggregatePrediction> {
+    if (!canOperate) {
+      throw new Error("Сохранение прогноза доступно инженеру или администратору.");
+    }
     const prediction = await saveAggregatePrediction(aggregateId);
     const nextData = await loadAppData();
 
@@ -382,7 +470,7 @@ export default function App() {
   }
 
   async function handleActionSubmit(values: ActionSubmitValues) {
-    if (!pendingAction || !alertDetail) {
+    if (!pendingAction || !alertDetail || !currentUser || !canOperate) {
       return;
     }
 
@@ -400,7 +488,7 @@ export default function App() {
         action_type: pendingAction.action_type,
         source_id: alertDetail.alert.source_id,
         target_status: pendingAction.target_status,
-        actor: cleanOptional(values.actor),
+        actor: currentUser.full_name ?? currentUser.username,
         comment: cleanOptional(values.comment),
         result: cleanOptional(values.result),
         completed_date: cleanOptional(values.completedDate),
@@ -417,6 +505,48 @@ export default function App() {
     } finally {
       setIsActionSubmitting(false);
     }
+  }
+
+  async function handleLogin(username: string, password: string) {
+    try {
+      setIsAuthSubmitting(true);
+      setAuthError(null);
+      const response = await loginRequest(username, password);
+      window.localStorage.setItem(authStorageKey, response.access_token);
+      setApiAuthToken(response.access_token);
+      setStoredAuthToken(response.access_token);
+      setCurrentUser(response.user);
+      setNotice(`Вход выполнен: ${response.user.full_name ?? response.user.username}.`);
+    } catch (loginError) {
+      setAuthError(getErrorMessage(loginError, "Не удалось войти в систему"));
+    } finally {
+      setIsAuthSubmitting(false);
+    }
+  }
+
+  function handleLogout() {
+    window.localStorage.removeItem(authStorageKey);
+    setApiAuthToken(null);
+    setStoredAuthToken(null);
+    setCurrentUser(null);
+    setSelectedAlert(null);
+    setAlertDetail(null);
+    setNotice(null);
+    setError(null);
+  }
+
+  if (isAuthLoading) {
+    return <AuthShell message="Проверяем сессию..." />;
+  }
+
+  if (!currentUser) {
+    return (
+      <LoginPage
+        error={authError}
+        isSubmitting={isAuthSubmitting}
+        onSubmit={handleLogin}
+      />
+    );
   }
 
   const page = renderPage({
@@ -439,12 +569,16 @@ export default function App() {
     onSavePrediction: handleSaveAggregatePrediction,
     taskWorkflowError,
     updatingTaskId,
+    canOperate,
+    currentUser,
   });
 
   return (
     <div className="app-frame">
       <AppNavigation
         activePage={activePage}
+        currentUser={currentUser}
+        onLogout={handleLogout}
         onNavigate={handleNavigate}
         systemStatus={data.systemStatus}
       />
@@ -522,6 +656,8 @@ function renderPage({
   onSavePrediction,
   taskWorkflowError,
   updatingTaskId,
+  canOperate,
+  currentUser,
 }: {
   activePage: PageKey;
   data: AppState;
@@ -542,6 +678,8 @@ function renderPage({
   onSavePrediction: (aggregateId: number) => Promise<AggregatePrediction>;
   taskWorkflowError: string | null;
   updatingTaskId: number | null;
+  canOperate: boolean;
+  currentUser: User;
 }) {
   if (activePage === "alerts") {
     return (
@@ -558,6 +696,7 @@ function renderPage({
         onSavedAiSelect={onSavedAiSelect}
         onSelectAlert={onSelectAlert}
         onTaskCreate={onTaskCreate}
+        canOperate={canOperate}
         selectedAlert={selectedAlert}
       />
     );
@@ -568,6 +707,7 @@ function renderPage({
       <TasksPage
         auditLogs={data.auditLogs}
         error={taskWorkflowError}
+        canOperate={canOperate}
         onStatusChange={onTaskStatusChange}
         tasks={data.tasks}
         updatingTaskId={updatingTaskId}
@@ -576,7 +716,7 @@ function renderPage({
   }
 
   if (activePage === "fleet") {
-    return <FleetPage aggregates={data.aggregates} aircraft={data.aircraft} />;
+    return <FleetPage aggregates={data.aggregates} aircraft={data.aircraft} flights={data.flights} />;
   }
 
   if (activePage === "analytics") {
@@ -586,6 +726,7 @@ function renderPage({
           fetchAnalysisResults={fetchAggregateAnalysisResults}
           fetchDegradationChart={fetchAggregateDegradationChart}
           fetchTelemetry={fetchAggregateTelemetry}
+          canOperate={canOperate}
         predictionAttention={data.predictionAttention}
         predictionQuality={data.predictionQuality}
         savePrediction={onSavePrediction}
@@ -594,7 +735,7 @@ function renderPage({
   }
 
   if (activePage === "about") {
-    return <AboutPage />;
+    return <AboutPage currentUser={currentUser} />;
   }
 
   return (
@@ -620,6 +761,7 @@ async function loadAppData(): Promise<LoadedAppState> {
     alerts,
     aircraft,
     aggregates,
+    flights,
     analyticsSummary,
     predictionQuality,
     predictionAttention,
@@ -631,6 +773,7 @@ async function loadAppData(): Promise<LoadedAppState> {
     fetchOperationAlerts(100),
     fetchAircraft(200),
     fetchAggregates(300),
+    fetchFlights(200),
     fetchAnalyticsSummary(),
     fetchPredictionQuality(),
     fetchPredictionAttention(20),
@@ -644,6 +787,7 @@ async function loadAppData(): Promise<LoadedAppState> {
     alerts,
     aircraft,
     aggregates,
+    flights,
     analyticsSummary,
     predictionQuality,
     predictionAttention,
@@ -698,7 +842,10 @@ function savedAiExplanationToResponse(
   };
 }
 
-function cleanOptional(value: string) {
+function cleanOptional(value: string | null | undefined) {
+  if (value === null || value === undefined) {
+    return undefined;
+  }
   const cleaned = value.trim();
   return cleaned ? cleaned : undefined;
 }
@@ -721,6 +868,84 @@ function buildTaskCompletionNotice(sourceResolution: string, taskId: number) {
     return `Задача №${taskId} завершена, связанный отказ переведен в статус "Закрыт".`;
   }
   return `Задача №${taskId} завершена, исходное событие оставлено без автоматического закрытия.`;
+}
+
+function AuthShell({ message }: { message: string }) {
+  return (
+    <main className="login-shell">
+      <section className="login-card">
+        <p className="eyebrow">IAM access</p>
+        <h1>{message}</h1>
+      </section>
+    </main>
+  );
+}
+
+function LoginPage({
+  error,
+  isSubmitting,
+  onSubmit,
+}: {
+  error: string | null;
+  isSubmitting: boolean;
+  onSubmit: (username: string, password: string) => Promise<void>;
+}) {
+  const [username, setUsername] = useState("engineer");
+  const [password, setPassword] = useState("engineer123");
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await onSubmit(username, password);
+  }
+
+  return (
+    <main className="login-shell">
+      <div className="ambient ambient-one" />
+      <div className="ambient ambient-two" />
+      <form className="login-card" onSubmit={handleSubmit}>
+        <p className="eyebrow">IAM access</p>
+        <h1>Вход в систему мониторинга</h1>
+        <p>
+          Роли разделяют режимы работы: наблюдатель читает данные, инженер выполняет
+          workflow, администратор управляет доступом.
+        </p>
+
+        {error ? <div className="error-card login-error">{error}</div> : null}
+
+        <label className="form-field">
+          <span>Логин</span>
+          <input
+            autoComplete="username"
+            onChange={(event) => setUsername(event.target.value)}
+            value={username}
+          />
+        </label>
+        <label className="form-field">
+          <span>Пароль</span>
+          <input
+            autoComplete="current-password"
+            onChange={(event) => setPassword(event.target.value)}
+            type="password"
+            value={password}
+          />
+        </label>
+
+        <button className="primary-button" disabled={isSubmitting} type="submit">
+          {isSubmitting ? "Входим..." : "Войти"}
+        </button>
+
+        <div className="login-demo-users">
+          <span>demo: viewer/viewer123</span>
+          <span>engineer/engineer123</span>
+          <span>admin/admin123</span>
+        </div>
+      </form>
+    </main>
+  );
+}
+
+function hasMinRole(user: User, minRole: User["role"]) {
+  return roleRank[user.role] >= roleRank[minRole];
 }
 
 function getErrorMessage(error: unknown, fallback: string) {

@@ -5,7 +5,9 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from src.api.auth_dependencies import ROLE_ADMIN, require_role
 from src.database.connection import get_db
+from src.database.models import User
 from src.ml.degradation_forecaster import DegradationTrainingResult, train_fd001_degradation_model
 from src.ml.trainer import TrainingResult, train_fd001_model
 from src.services.prediction_service import (
@@ -105,13 +107,19 @@ class PredictionTrainingRunRead(BaseModel):
 
 
 @router.post("/train-fd001", response_model=PredictionTrainingRunRead)
-def train_fd001_prediction_model(db: Session = Depends(get_db)) -> PredictionTrainingRunRead:
+def train_fd001_prediction_model(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_role(ROLE_ADMIN)),
+) -> PredictionTrainingRunRead:
     result = train_fd001_model(db)
     return _training_result_to_read(result)
 
 
 @router.post("/train-fd001-degradation", response_model=PredictionTrainingRunRead)
-def train_fd001_degradation_prediction_model(db: Session = Depends(get_db)) -> PredictionTrainingRunRead:
+def train_fd001_degradation_prediction_model(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_role(ROLE_ADMIN)),
+) -> PredictionTrainingRunRead:
     result = train_fd001_degradation_model(db)
     return _training_result_to_read(result)
 
@@ -121,6 +129,7 @@ def run_prediction_batch(
     save: bool = Query(default=False),
     limit: int | None = Query(default=None, ge=1, le=500),
     db: Session = Depends(get_db),
+    _: User = Depends(require_role(ROLE_ADMIN)),
 ) -> PredictionBatchRunRead:
     batch = run_batch_predictions(db, save=save, limit=limit)
     return PredictionBatchRunRead(
@@ -138,6 +147,7 @@ def backfill_prediction_errors_endpoint(
     dry_run: bool = Query(default=True),
     limit: int | None = Query(default=None, ge=1, le=5000),
     db: Session = Depends(get_db),
+    _: User = Depends(require_role(ROLE_ADMIN)),
 ) -> PredictionErrorBackfillRunRead:
     backfill = backfill_prediction_errors(db, dry_run=dry_run, limit=limit)
     return PredictionErrorBackfillRunRead(
@@ -158,6 +168,7 @@ def backfill_prediction_history_endpoint(
     step: int = Query(default=20, ge=5, le=100),
     limit: int | None = Query(default=None, ge=1, le=500),
     db: Session = Depends(get_db),
+    _: User = Depends(require_role(ROLE_ADMIN)),
 ) -> PredictionHistoryBackfillRunRead:
     backfill = backfill_prediction_history(db, dry_run=dry_run, step=step, limit=limit)
     return PredictionHistoryBackfillRunRead(

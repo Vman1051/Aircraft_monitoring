@@ -1,5 +1,31 @@
 export type Severity = "critical" | "warning" | "info" | "normal" | string;
 
+export type UserRole = "viewer" | "operator" | "admin";
+
+export type User = {
+  user_id: number;
+  username: string;
+  full_name: string | null;
+  role: UserRole;
+  is_active: boolean;
+  created_at: string;
+};
+
+export type LoginResponse = {
+  access_token: string;
+  token_type: string;
+  expires_at: string;
+  user: User;
+};
+
+export type UserCreateRequest = {
+  username: string;
+  password: string;
+  full_name?: string;
+  role: UserRole;
+  is_active?: boolean;
+};
+
 export type ComponentStatus = {
   status: string;
   message: string | null;
@@ -160,6 +186,7 @@ export type AiExplanation = {
   prompt: string;
   answer: string;
   model_name: string | null;
+  created_by_user_id: number | null;
   created_by: string | null;
   created_at: string;
 };
@@ -175,7 +202,9 @@ export type Task = {
   description: string | null;
   priority: string;
   status: string;
+  assigned_user_id: number | null;
   assigned_to: string | null;
+  created_by_user_id: number | null;
   created_by: string | null;
   due_date: string | null;
   completion_result: string | null;
@@ -245,6 +274,19 @@ export type Aggregate = {
   status: string | null;
   source_unit_number: number | null;
   aggregate_type: string;
+};
+
+export type Flight = {
+  flight_id: number;
+  aircraft_id: number;
+  flight_number: string | null;
+  departure_airport: string | null;
+  arrival_airport: string | null;
+  departure_time: string | null;
+  arrival_time: string | null;
+  flight_hours: number | string | null;
+  weather_conditions: string | null;
+  status: string | null;
 };
 
 export type TelemetryRecord = {
@@ -401,6 +443,7 @@ export type AuditLog = {
   field_name: string | null;
   old_value: string | null;
   new_value: string | null;
+  actor_user_id: number | null;
   actor: string | null;
   comment: string | null;
   details: Record<string, unknown> | null;

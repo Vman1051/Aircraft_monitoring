@@ -6,6 +6,7 @@ from src.api.routes import (
     aircraft,
     analytics,
     audit,
+    auth,
     ai_explanations,
     failures,
     flights,
@@ -34,6 +35,7 @@ app.add_middleware(
 )
 
 app.include_router(aircraft.router, prefix=f"{settings.api_prefix}/aircraft", tags=["aircraft"])
+app.include_router(auth.router, prefix=f"{settings.api_prefix}/auth", tags=["auth"])
 app.include_router(aggregates.router, prefix=f"{settings.api_prefix}/aggregates", tags=["aggregates"])
 app.include_router(analytics.router, prefix=f"{settings.api_prefix}/analytics", tags=["analytics"])
 app.include_router(audit.router, prefix=f"{settings.api_prefix}/audit", tags=["audit"])

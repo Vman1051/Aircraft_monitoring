@@ -31,6 +31,7 @@ export function AlertsPage({
   onAiExplain,
   onSavedAiSelect,
   onTaskCreate,
+  canOperate,
 }: {
   alerts: OperationAlert[];
   selectedAlert: OperationAlert | null;
@@ -45,6 +46,7 @@ export function AlertsPage({
   onAiExplain: () => void;
   onSavedAiSelect: (explanation: AiExplanation) => void;
   onTaskCreate: () => void;
+  canOperate: boolean;
 }) {
   const [severityFilter, setSeverityFilter] = useState("all");
   const filteredAlerts =
@@ -92,6 +94,7 @@ export function AlertsPage({
           onActionSelect={onActionSelect}
           onSavedAiSelect={onSavedAiSelect}
           onTaskCreate={onTaskCreate}
+          canOperate={canOperate}
           selectedAlert={selectedAlert}
         />
       </section>

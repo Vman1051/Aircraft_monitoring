@@ -8,6 +8,8 @@ import type {
   AuditLog,
   DegradationChart,
   DegradationForecast,
+  Flight,
+  LoginResponse,
   OperationActionExecuteRequest,
   OperationActionExecuteResponse,
   OperationAlert,
@@ -24,9 +26,38 @@ import type {
   TaskCreateRequest,
   TaskUpdateRequest,
   TelemetryRecord,
+  User,
+  UserCreateRequest,
 } from "./types";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
+let authToken: string | null = null;
+
+export function setAuthToken(token: string | null) {
+  authToken = token;
+}
+
+export async function login(username: string, password: string): Promise<LoginResponse> {
+  return request<LoginResponse>("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ username, password }),
+  });
+}
+
+export async function fetchCurrentUser(): Promise<User> {
+  return request<User>("/api/auth/me");
+}
+
+export async function fetchUsers(): Promise<User[]> {
+  return request<User[]>("/api/auth/users");
+}
+
+export async function createUser(payload: UserCreateRequest): Promise<User> {
+  return request<User>("/api/auth/users", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
 
 export async function fetchSystemStatus(): Promise<SystemStatus> {
   return request<SystemStatus>("/api/system/status");
@@ -120,6 +151,10 @@ export async function fetchAggregates(limit = 300): Promise<Aggregate[]> {
   return request<Aggregate[]>(`/api/aggregates?limit=${limit}`);
 }
 
+export async function fetchFlights(limit = 200): Promise<Flight[]> {
+  return request<Flight[]>(`/api/flights?limit=${limit}`);
+}
+
 export async function fetchAggregateTelemetry(
   aggregateId: number,
   limit = 500,
@@ -194,6 +229,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
+  }
+  if (authToken && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${authToken}`);
   }
 
   const response = await fetch(`${API_BASE_URL}${path}`, {

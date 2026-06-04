@@ -25,6 +25,7 @@ class AuditLogRead(BaseModel):
     field_name: str | None
     old_value: str | None
     new_value: str | None
+    actor_user_id: int | None
     actor: str | None
     comment: str | None
     details: dict[str, Any] | None

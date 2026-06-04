@@ -107,6 +107,29 @@ class Flight(Base):
     failure_events: Mapped[list[FailureEvent]] = relationship(back_populates="flight")
 
 
+class User(Base):
+    __tablename__ = "users"
+
+    user_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
+    full_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    role: Mapped[str] = mapped_column(String(30), default="viewer", nullable=False, index=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+
+    audit_logs: Mapped[list["AuditLog"]] = relationship(back_populates="actor_user")
+    created_ai_explanations: Mapped[list["AiExplanation"]] = relationship(back_populates="created_by_user")
+    created_tasks: Mapped[list["Task"]] = relationship(
+        back_populates="created_by_user",
+        foreign_keys="Task.created_by_user_id",
+    )
+    assigned_tasks: Mapped[list["Task"]] = relationship(
+        back_populates="assigned_user",
+        foreign_keys="Task.assigned_user_id",
+    )
+
+
 class MaintenanceEvent(Base):
     __tablename__ = "maintenance_events"
 
@@ -184,10 +207,13 @@ class AuditLog(Base):
     field_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     old_value: Mapped[str | None] = mapped_column(String(500), nullable=True)
     new_value: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    actor_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.user_id"), nullable=True, index=True)
     actor: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
     comment: Mapped[str | None] = mapped_column(Text, nullable=True)
     details: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+    actor_user: Mapped[User | None] = relationship(back_populates="audit_logs")
 
 
 class AiExplanation(Base):
@@ -204,11 +230,13 @@ class AiExplanation(Base):
     prompt: Mapped[str] = mapped_column(Text, nullable=False)
     answer: Mapped[str] = mapped_column(Text, nullable=False)
     model_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.user_id"), nullable=True, index=True)
     created_by: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False, index=True)
 
     aircraft: Mapped[Aircraft | None] = relationship(back_populates="ai_explanations")
     aggregate: Mapped[Aggregate | None] = relationship(back_populates="ai_explanations")
+    created_by_user: Mapped[User | None] = relationship(back_populates="created_ai_explanations")
     tasks: Mapped[list[Task]] = relationship(back_populates="ai_explanation")
 
 
@@ -229,7 +257,9 @@ class Task(Base):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     priority: Mapped[str] = mapped_column(String(50), default="Средний", nullable=False, index=True)
     status: Mapped[str] = mapped_column(String(50), default="Открыта", nullable=False, index=True)
+    assigned_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.user_id"), nullable=True, index=True)
     assigned_to: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.user_id"), nullable=True, index=True)
     created_by: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
     due_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
     completion_result: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -246,3 +276,11 @@ class Task(Base):
     ai_explanation: Mapped[AiExplanation | None] = relationship(back_populates="tasks")
     aircraft: Mapped[Aircraft | None] = relationship(back_populates="tasks")
     aggregate: Mapped[Aggregate | None] = relationship(back_populates="tasks")
+    assigned_user: Mapped[User | None] = relationship(
+        back_populates="assigned_tasks",
+        foreign_keys=[assigned_user_id],
+    )
+    created_by_user: Mapped[User | None] = relationship(
+        back_populates="created_tasks",
+        foreign_keys=[created_by_user_id],
+    )

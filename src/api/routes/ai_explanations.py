@@ -28,6 +28,7 @@ class AiExplanationRead(BaseModel):
     prompt: str
     answer: str
     model_name: str | None
+    created_by_user_id: int | None
     created_by: str | None
     created_at: datetime
 

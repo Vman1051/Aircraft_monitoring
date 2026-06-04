@@ -22,6 +22,7 @@ class SmokeCheck:
     path: str
     expected_status: int = 200
     json_body: dict[str, Any] | None = None
+    auth_role: str | None = None
 
 
 BASE_READ_ONLY_CHECKS = (
@@ -36,9 +37,20 @@ BASE_READ_ONLY_CHECKS = (
     SmokeCheck("operations dashboard", "GET", "/api/operations/dashboard?alerts_limit=5"),
     SmokeCheck("operations alerts", "GET", "/api/operations/alerts?limit=5"),
     SmokeCheck("operations timeline", "GET", "/api/operations/timeline?limit=5"),
-    SmokeCheck("prediction batch dry-run", "POST", "/api/predictions/run-batch?limit=1"),
-    SmokeCheck("prediction history backfill dry-run", "POST", "/api/predictions/backfill-history?dry_run=true&limit=1"),
-    SmokeCheck("prediction error backfill dry-run", "POST", "/api/predictions/backfill-errors?dry_run=true&limit=1"),
+    SmokeCheck("auth login", "POST", "/api/auth/login", json_body={"username": "admin", "password": "admin123"}),
+    SmokeCheck("prediction batch dry-run", "POST", "/api/predictions/run-batch?limit=1", auth_role="admin"),
+    SmokeCheck(
+        "prediction history backfill dry-run",
+        "POST",
+        "/api/predictions/backfill-history?dry_run=true&limit=1",
+        auth_role="admin",
+    ),
+    SmokeCheck(
+        "prediction error backfill dry-run",
+        "POST",
+        "/api/predictions/backfill-errors?dry_run=true&limit=1",
+        auth_role="admin",
+    ),
 )
 
 
@@ -52,11 +64,12 @@ def main() -> int:
     args = parser.parse_args()
 
     client = TestClient(app)
+    tokens = _login_default_users(client)
     checks = [*BASE_READ_ONLY_CHECKS, *_build_dynamic_checks(client)]
     failures = 0
 
     for check in checks:
-        response = _send_request(client, check)
+        response = _send_request(client, check, tokens)
         ok = response.status_code == check.expected_status
         status = "PASS" if ok else "FAIL"
         print(f"[{status}] {check.name}: {check.method} {check.path} -> {response.status_code}")
@@ -134,6 +147,7 @@ def _build_dynamic_checks(client: TestClient) -> list[SmokeCheck]:
                     "POST",
                     f"/api/llm/operations/alerts/{source_table}/{source_id}/explain",
                     json_body={"dry_run": True, "include_prompt": False},
+                    auth_role="operator",
                 ),
             ]
         )
@@ -141,12 +155,32 @@ def _build_dynamic_checks(client: TestClient) -> list[SmokeCheck]:
     return checks
 
 
-def _send_request(client: TestClient, check: SmokeCheck):
+def _send_request(client: TestClient, check: SmokeCheck, tokens: dict[str, str]):
+    headers = {}
+    if check.auth_role:
+        token = tokens.get(check.auth_role)
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+
     if check.method == "GET":
-        return client.get(check.path)
+        return client.get(check.path, headers=headers)
     if check.method == "POST":
-        return client.post(check.path, json=check.json_body)
+        return client.post(check.path, json=check.json_body, headers=headers)
     raise ValueError(f"Unsupported method: {check.method}")
+
+
+def _login_default_users(client: TestClient) -> dict[str, str]:
+    credentials = {
+        "viewer": ("viewer", "viewer123"),
+        "operator": ("engineer", "engineer123"),
+        "admin": ("admin", "admin123"),
+    }
+    tokens: dict[str, str] = {}
+    for role, (username, password) in credentials.items():
+        response = client.post("/api/auth/login", json={"username": username, "password": password})
+        if response.status_code == 200:
+            tokens[role] = response.json()["access_token"]
+    return tokens
 
 
 def _find_prediction_aggregate_id(client: TestClient) -> int | None:

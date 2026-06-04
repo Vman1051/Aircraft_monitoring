@@ -23,6 +23,7 @@ from src.database.models import (
     MaintenanceEvent,
     Task,
     TelemetryRecord,
+    User,
 )
 from src.ml.artifact import DEFAULT_MODEL_PATH, DEGRADATION_MODEL_PATH
 from src.ml.degradation_forecaster import get_degradation_model_identity
@@ -42,6 +43,7 @@ EXPECTED_TABLES = {
     "audit_logs": AuditLog,
     "ai_explanations": AiExplanation,
     "tasks": Task,
+    "users": User,
 }
 
 

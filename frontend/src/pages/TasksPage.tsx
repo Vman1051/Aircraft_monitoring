@@ -34,6 +34,7 @@ type TasksPageProps = {
   auditLogs: AuditLog[];
   error: string | null;
   updatingTaskId: number | null;
+  canOperate: boolean;
   onStatusChange: (task: Task, status: string) => void;
 };
 
@@ -42,6 +43,7 @@ export function TasksPage({
   auditLogs,
   error,
   updatingTaskId,
+  canOperate,
   onStatusChange,
 }: TasksPageProps) {
   const [statusFilter, setStatusFilter] = useState("all");
@@ -105,6 +107,7 @@ export function TasksPage({
               {filteredTasks.map((task) => (
                 <TaskCard
                   isUpdating={updatingTaskId === task.task_id}
+                  canOperate={canOperate}
                   key={task.task_id}
                   onStatusChange={onStatusChange}
                   task={task}
@@ -121,6 +124,11 @@ export function TasksPage({
           {doneCount ? (
             <p className="panel-footnote">
               Выполненные задачи остаются в списке как история действий.
+            </p>
+          ) : null}
+          {!canOperate ? (
+            <p className="panel-footnote">
+              Режим наблюдателя: изменение статусов доступно инженеру или администратору.
             </p>
           ) : null}
         </div>
@@ -165,10 +173,12 @@ export function TasksPage({
 function TaskCard({
   task,
   isUpdating,
+  canOperate,
   onStatusChange,
 }: {
   task: Task;
   isUpdating: boolean;
+  canOperate: boolean;
   onStatusChange: (task: Task, status: string) => void;
 }) {
   const actions = getTaskActions(task.status);
@@ -212,7 +222,7 @@ function TaskCard({
           actions.map((action) => (
             <button
               className={action.tone === "danger" ? "ghost-button danger-button" : "ghost-button"}
-              disabled={isUpdating}
+              disabled={isUpdating || !canOperate}
               key={action.status}
               onClick={() => onStatusChange(task, action.status)}
               type="button"
