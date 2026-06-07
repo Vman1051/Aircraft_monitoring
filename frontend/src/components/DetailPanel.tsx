@@ -68,36 +68,42 @@ export function DetailPanel({
         <ContextTile detail={detail} />
       </div>
 
-      <Timeline events={detail.timeline} />
+      <div className="detail-workspace">
+        <div className="detail-workspace-main">
+          <Timeline events={detail.timeline} />
 
-      <section className="recommendations">
+          <section className="recommendations">
         <h3>Рекомендации системы</h3>
-        <div className="recommendation-list">
-          {detail.recommended_actions.map((action) => (
-            <span key={action}>{action}</span>
-          ))}
+            <div className="recommendation-list">
+              {detail.recommended_actions.map((action) => (
+                <span key={action}>{action}</span>
+              ))}
+            </div>
+          </section>
+
+          <RelatedTasks tasks={detail.related_tasks ?? []} />
+
+          <ActionDock actions={detail.available_actions} canOperate={canOperate} onActionSelect={onActionSelect} />
         </div>
-      </section>
 
-      <RelatedTasks tasks={detail.related_tasks ?? []} />
-
-      <AiInsight
-        aiExplanationId={
-          aiExplanation?.ai_explanation_id
-          ?? selectedSavedAiExplanation?.ai_explanation_id
-          ?? null
-        }
-        answer={aiExplanation?.answer ?? selectedSavedAiExplanation?.answer ?? null}
-        isSavedAnswer={!aiExplanation?.answer && Boolean(selectedSavedAiExplanation)}
-        onAiExplain={onAiExplain}
-        onSavedAiSelect={onSavedAiSelect}
-        onTaskCreate={onTaskCreate}
-        canOperate={canOperate}
-        savedAiExplanations={savedAiExplanations}
-        selectedSavedAiExplanation={selectedSavedAiExplanation}
-      />
-
-      <ActionDock actions={detail.available_actions} canOperate={canOperate} onActionSelect={onActionSelect} />
+        <aside className="detail-workspace-side">
+          <AiInsight
+            aiExplanationId={
+              aiExplanation?.ai_explanation_id
+              ?? selectedSavedAiExplanation?.ai_explanation_id
+              ?? null
+            }
+            answer={aiExplanation?.answer ?? selectedSavedAiExplanation?.answer ?? null}
+            isSavedAnswer={!aiExplanation?.answer && Boolean(selectedSavedAiExplanation)}
+            onAiExplain={onAiExplain}
+            onSavedAiSelect={onSavedAiSelect}
+            onTaskCreate={onTaskCreate}
+            canOperate={canOperate}
+            savedAiExplanations={savedAiExplanations}
+            selectedSavedAiExplanation={selectedSavedAiExplanation}
+          />
+        </aside>
+      </div>
     </section>
   );
 }

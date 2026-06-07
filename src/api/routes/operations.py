@@ -549,9 +549,7 @@ def _get_failure_timeline_events(
                 source_id=failure.failure_id,
                 title="\u041e\u0442\u043a\u0430\u0437",
                 description=(
-                    f"{tail_number}: {failure.failure_type}; "
-                    f"\u0430\u0433\u0440\u0435\u0433\u0430\u0442: {serial_number or '-'} "
-                    f"({aggregate_type or '-'}); "
+                    f"{failure.failure_type}; "
                     f"\u0441\u0442\u0430\u0442\u0443\u0441: {failure.status or '-'}."
                 ),
                 details={
@@ -606,9 +604,7 @@ def _get_maintenance_timeline_events(
                 source_id=maintenance.maintenance_id,
                 title="\u0422\u0435\u0445\u043d\u0438\u0447\u0435\u0441\u043a\u043e\u0435 \u043e\u0431\u0441\u043b\u0443\u0436\u0438\u0432\u0430\u043d\u0438\u0435",
                 description=(
-                    f"{tail_number}: {maintenance.maintenance_type}; "
-                    f"\u0430\u0433\u0440\u0435\u0433\u0430\u0442: {serial_number or '-'} "
-                    f"({aggregate_type or '-'}); "
+                    f"{maintenance.maintenance_type}; "
                     f"\u0441\u0442\u0430\u0442\u0443\u0441: {maintenance.status or '-'}."
                 ),
                 details={
@@ -667,7 +663,6 @@ def _get_prediction_timeline_events(
                 source_id=analysis.analysis_id,
                 title="RUL-\u0430\u043d\u0430\u043b\u0438\u0437",
                 description=(
-                    f"{tail_number}: {aggregate_type} {serial_number}; "
                     f"RUL {analysis.predicted_rul}; "
                     f"\u0441\u0442\u0430\u0442\u0443\u0441: {analysis.rul_status or '-'}."
                 ),
@@ -730,7 +725,7 @@ def _get_audit_timeline_events(
                 source_table="audit_logs",
                 source_id=audit_log.audit_id,
                 title=_audit_title(audit_log),
-                description=_audit_description(audit_log, aircraft, aggregate),
+                description=_audit_description(audit_log),
                 details={
                     "entity_type": audit_log.entity_type,
                     "entity_id": audit_log.entity_id,
@@ -1179,27 +1174,27 @@ def _audit_title(audit_log: AuditLog) -> str:
     return "\u0414\u0435\u0439\u0441\u0442\u0432\u0438\u0435 \u0432 \u0441\u0438\u0441\u0442\u0435\u043c\u0435"
 
 
-def _audit_description(
-    audit_log: AuditLog,
-    aircraft: Aircraft | None,
-    aggregate: Aggregate | None,
-) -> str:
+def _audit_description(audit_log: AuditLog) -> str:
     actor = audit_log.actor or "\u0441\u0438\u0441\u0442\u0435\u043c\u0430"
-    entity = f"{audit_log.entity_type} #{audit_log.entity_id}"
-    target_parts = []
-    if aircraft is not None:
-        target_parts.append(aircraft.tail_number)
-    if aggregate is not None:
-        target_parts.append(aggregate.serial_number)
-    target = ", ".join(target_parts) if target_parts else entity
 
     if audit_log.action == "status_changed":
         return (
-            f"{actor}: {target}; "
+            f"{actor}: "
             f"\u0441\u0442\u0430\u0442\u0443\u0441 "
             f"{audit_log.old_value or '-'} -> {audit_log.new_value or '-'}."
         )
-    return f"{actor}: {target}; {audit_log.action}."
+    return f"{actor}: {_audit_action_label(audit_log.action)}."
+
+
+def _audit_action_label(action: str) -> str:
+    labels = {
+        "completed": "\u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043d\u043e",
+        "updated": "\u043e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u043e",
+        "created": "\u0441\u043e\u0437\u0434\u0430\u043d\u043e",
+        "cancelled": "\u043e\u0442\u043c\u0435\u043d\u0435\u043d\u043e",
+        "reopened": "\u0432\u0435\u0440\u043d\u0443\u0442\u043e \u0432 \u0440\u0430\u0431\u043e\u0442\u0443",
+    }
+    return labels.get(action, action)
 
 
 def _details_int(details: dict[str, Any], key: str) -> int | None:

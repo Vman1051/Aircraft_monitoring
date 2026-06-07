@@ -1,17 +1,18 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from src.api.auth_dependencies import ROLE_OPERATOR, require_min_role
+from src.api.auth_dependencies import ROLE_ADMIN, ROLE_OPERATOR, require_min_role, require_role
 from src.database.connection import get_db
-from src.database.models import Aggregate, AnalysisResult, TelemetryRecord, User
+from src.database.models import Aggregate, Aircraft, AnalysisResult, FailureEvent, MaintenanceEvent, TelemetryRecord, User
 from src.ml.predictor import AggregateNotFoundError, TelemetryNotFoundError
 from src.services.context_builder import AggregateContextNotFoundError, build_aggregate_overview_context
 from src.services.prediction_service import PredictionRunItem, run_prediction_for_aggregate
+from src.services.audit_service import create_audit_log
 
 
 router = APIRouter()
@@ -31,6 +32,32 @@ class AggregateRead(BaseModel):
     status: str | None
     source_unit_number: int | None
     aggregate_type: str
+
+
+class AggregateCreate(BaseModel):
+    aircraft_id: int
+    serial_number: str = Field(..., min_length=2, max_length=50)
+    position: str | None = Field(default=None, max_length=50)
+    model: str | None = Field(default=None, max_length=100)
+    manufacturer: str | None = Field(default=None, max_length=100)
+    installation_date: date | None = None
+    total_cycles: int | None = Field(default=None, ge=0)
+    status: str | None = Field(default=None, max_length=50)
+    source_unit_number: int | None = Field(default=None, ge=1)
+    aggregate_type: str = Field(..., min_length=2, max_length=100)
+
+
+class AggregateUpdate(BaseModel):
+    aircraft_id: int | None = None
+    serial_number: str | None = Field(default=None, min_length=2, max_length=50)
+    position: str | None = Field(default=None, max_length=50)
+    model: str | None = Field(default=None, max_length=100)
+    manufacturer: str | None = Field(default=None, max_length=100)
+    installation_date: date | None = None
+    total_cycles: int | None = Field(default=None, ge=0)
+    status: str | None = Field(default=None, max_length=50)
+    source_unit_number: int | None = Field(default=None, ge=1)
+    aggregate_type: str | None = Field(default=None, min_length=2, max_length=100)
 
 
 class TelemetryRecordRead(BaseModel):
@@ -182,6 +209,49 @@ def list_aggregates(
     return list(db.scalars(query))
 
 
+@router.post("", response_model=AggregateRead, status_code=status.HTTP_201_CREATED)
+def create_aggregate(
+    request: AggregateCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(ROLE_ADMIN)),
+) -> Aggregate:
+    _ensure_aircraft_exists(db, request.aircraft_id)
+    serial_number = _clean_required(request.serial_number)
+    if _get_aggregate_by_serial_number(db, serial_number) is not None:
+        raise HTTPException(status_code=409, detail="Aggregate serial number already exists")
+
+    aggregate = Aggregate(
+        aircraft_id=request.aircraft_id,
+        serial_number=serial_number,
+        position=_clean_optional(request.position),
+        model=_clean_optional(request.model),
+        manufacturer=_clean_optional(request.manufacturer),
+        installation_date=request.installation_date,
+        total_cycles=request.total_cycles,
+        status=_clean_optional(request.status),
+        source_unit_number=request.source_unit_number,
+        aggregate_type=_clean_required(request.aggregate_type),
+    )
+    db.add(aggregate)
+    db.flush()
+    create_audit_log(
+        db,
+        entity_type="aggregate",
+        entity_id=aggregate.aggregate_id,
+        action="created",
+        actor_user_id=current_user.user_id,
+        actor=_actor_name(current_user),
+        details={
+            "aggregate_id": aggregate.aggregate_id,
+            "aircraft_id": aggregate.aircraft_id,
+            "serial_number": aggregate.serial_number,
+        },
+    )
+    db.commit()
+    db.refresh(aggregate)
+    return aggregate
+
+
 @router.get("/{aggregate_id}/overview", response_model=AggregateOverview)
 def get_aggregate_overview(aggregate_id: int, db: Session = Depends(get_db)) -> AggregateOverview:
     try:
@@ -312,6 +382,102 @@ def get_aggregate(aggregate_id: int, db: Session = Depends(get_db)) -> Aggregate
     return aggregate
 
 
+@router.patch("/{aggregate_id}", response_model=AggregateRead)
+def update_aggregate(
+    aggregate_id: int,
+    request: AggregateUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_min_role(ROLE_OPERATOR)),
+) -> Aggregate:
+    aggregate = db.get(Aggregate, aggregate_id)
+    if aggregate is None:
+        raise HTTPException(status_code=404, detail="Aggregate not found")
+
+    changes = request.model_dump(exclude_unset=True)
+    if "aircraft_id" in changes and changes["aircraft_id"] is not None:
+        _ensure_aircraft_exists(db, changes["aircraft_id"])
+    if "serial_number" in changes:
+        serial_number = _clean_required(changes["serial_number"])
+        duplicate = _get_aggregate_by_serial_number(db, serial_number)
+        if duplicate is not None and duplicate.aggregate_id != aggregate_id:
+            raise HTTPException(status_code=409, detail="Aggregate serial number already exists")
+        changes["serial_number"] = serial_number
+    if "aggregate_type" in changes:
+        changes["aggregate_type"] = _clean_required(changes["aggregate_type"])
+    for field_name in ("position", "model", "manufacturer", "status"):
+        if field_name in changes:
+            changes[field_name] = _clean_optional(changes[field_name])
+
+    changed_fields: dict[str, dict[str, object | None]] = {}
+    for field_name, next_value in changes.items():
+        old_value = getattr(aggregate, field_name)
+        if old_value == next_value:
+            continue
+        setattr(aggregate, field_name, next_value)
+        changed_fields[field_name] = {
+            "old": _serialize_audit_value(old_value),
+            "new": _serialize_audit_value(next_value),
+        }
+
+    if not changed_fields:
+        return aggregate
+
+    create_audit_log(
+        db,
+        entity_type="aggregate",
+        entity_id=aggregate.aggregate_id,
+        action="updated",
+        actor_user_id=current_user.user_id,
+        actor=_actor_name(current_user),
+        details={
+            "aggregate_id": aggregate.aggregate_id,
+            "aircraft_id": aggregate.aircraft_id,
+            "serial_number": aggregate.serial_number,
+            "changed_fields": changed_fields,
+        },
+    )
+    db.commit()
+    db.refresh(aggregate)
+    return aggregate
+
+
+@router.delete("/{aggregate_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_aggregate(
+    aggregate_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(ROLE_ADMIN)),
+) -> None:
+    aggregate = db.get(Aggregate, aggregate_id)
+    if aggregate is None:
+        raise HTTPException(status_code=404, detail="Aggregate not found")
+
+    dependencies = _aggregate_dependency_counts(db, aggregate_id)
+    if any(dependencies.values()):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Aggregate has related telemetry, analysis, failures or maintenance records "
+                "and cannot be deleted."
+            ),
+        )
+
+    create_audit_log(
+        db,
+        entity_type="aggregate",
+        entity_id=aggregate.aggregate_id,
+        action="deleted",
+        actor_user_id=current_user.user_id,
+        actor=_actor_name(current_user),
+        details={
+            "aggregate_id": aggregate.aggregate_id,
+            "aircraft_id": aggregate.aircraft_id,
+            "serial_number": aggregate.serial_number,
+        },
+    )
+    db.delete(aggregate)
+    db.commit()
+
+
 @router.get("/{aggregate_id}/telemetry", response_model=list[TelemetryRecordRead])
 def list_aggregate_telemetry(
     aggregate_id: int,
@@ -375,3 +541,55 @@ def _prediction_run_item_to_read(run_item: PredictionRunItem, *, saved: bool) ->
         explanation=prediction.explanation,
         created_at=None,
     )
+
+
+def _ensure_aircraft_exists(db: Session, aircraft_id: int) -> Aircraft:
+    aircraft = db.get(Aircraft, aircraft_id)
+    if aircraft is None:
+        raise HTTPException(status_code=404, detail="Aircraft not found")
+    return aircraft
+
+
+def _get_aggregate_by_serial_number(db: Session, serial_number: str) -> Aggregate | None:
+    return db.scalar(select(Aggregate).where(Aggregate.serial_number == serial_number))
+
+
+def _aggregate_dependency_counts(db: Session, aggregate_id: int) -> dict[str, int]:
+    return {
+        "telemetry_records": db.scalar(
+            select(func.count()).select_from(TelemetryRecord).where(TelemetryRecord.aggregate_id == aggregate_id)
+        ) or 0,
+        "analysis_results": db.scalar(
+            select(func.count()).select_from(AnalysisResult).where(AnalysisResult.aggregate_id == aggregate_id)
+        ) or 0,
+        "failure_events": db.scalar(
+            select(func.count()).select_from(FailureEvent).where(FailureEvent.aggregate_id == aggregate_id)
+        ) or 0,
+        "maintenance_events": db.scalar(
+            select(func.count()).select_from(MaintenanceEvent).where(MaintenanceEvent.aggregate_id == aggregate_id)
+        ) or 0,
+    }
+
+
+def _clean_required(value: str) -> str:
+    cleaned = value.strip()
+    if not cleaned:
+        raise HTTPException(status_code=422, detail="Required text field cannot be empty")
+    return cleaned
+
+
+def _clean_optional(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    return cleaned or None
+
+
+def _serialize_audit_value(value: object | None) -> object | None:
+    if isinstance(value, (datetime, date, Decimal)):
+        return str(value)
+    return value
+
+
+def _actor_name(user: User) -> str:
+    return user.full_name or user.username

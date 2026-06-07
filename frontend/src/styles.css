@@ -832,13 +832,34 @@ button {
 
 .alerts-workspace {
   display: grid;
-  grid-template-columns: minmax(360px, 0.9fr) minmax(520px, 1.35fr);
+  grid-template-columns: minmax(330px, 0.78fr) minmax(640px, 1.55fr);
   gap: 22px;
   align-items: start;
 }
 
+.alerts-list-sync,
+.alerts-detail-sync-target {
+  min-width: 0;
+}
+
+.alerts-list-sync {
+  height: var(--detail-panel-height, auto);
+  min-height: 420px;
+  overflow: hidden;
+}
+
+.alerts-panel-full {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .alerts-panel-full .alert-list {
-  max-height: calc(100vh - 330px);
+  flex: 1 1 0;
+  max-height: none;
+  min-height: 0;
   overflow: auto;
   padding-right: 6px;
 }
@@ -932,7 +953,8 @@ button {
 }
 
 .detail-panel {
-  min-height: 740px;
+  min-height: 0;
+  container-type: inline-size;
 }
 
 .detail-lead {
@@ -945,6 +967,53 @@ button {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
+}
+
+.detail-workspace {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 22px;
+  align-items: start;
+  margin-top: 22px;
+}
+
+.detail-workspace-main,
+.detail-workspace-side {
+  min-width: 0;
+}
+
+.detail-workspace-main {
+  display: grid;
+  gap: 18px;
+  align-content: start;
+}
+
+.detail-workspace-side {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+
+.detail-workspace .timeline,
+.detail-workspace .recommendations,
+.detail-workspace .related-tasks-panel,
+.detail-workspace .ai-insight-panel,
+.detail-workspace .action-dock {
+  margin-top: 0;
+}
+
+.detail-workspace-side .ai-insight-panel {
+  grid-template-columns: 1fr;
+}
+
+.detail-workspace-side .ai-explain-button {
+  min-height: 96px;
+}
+
+@container (min-width: 720px) {
+  .detail-workspace {
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 0.82fr);
+  }
 }
 
 .info-tile {
@@ -1074,6 +1143,14 @@ button {
   background: rgba(255, 255, 255, 0.055);
   font-size: 0.78rem;
   font-weight: 800;
+}
+
+.detail-workspace-side .related-task-card {
+  grid-template-columns: 1fr;
+}
+
+.detail-workspace-side .related-task-meta {
+  justify-content: flex-start;
 }
 
 .action-button {
@@ -2399,10 +2476,120 @@ button {
   align-items: start;
 }
 
+.fleet-toolbar {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) auto auto;
+  gap: 12px;
+  align-items: end;
+  margin: 0 0 18px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.fleet-search-field {
+  display: grid;
+  gap: 8px;
+}
+
+.fleet-search-field span {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.fleet-search-field input {
+  min-height: 42px;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 10px 15px;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.07);
+  outline: none;
+}
+
+.fleet-search-field select {
+  min-height: 42px;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 10px 15px;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.07);
+  outline: none;
+}
+
+.fleet-admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: end;
+}
+
+.fleet-record-type-field {
+  min-width: 150px;
+}
+
+.fleet-search-field input:focus,
+.fleet-search-field select:focus {
+  border-color: rgba(240, 179, 90, 0.58);
+  box-shadow: 0 0 0 3px rgba(240, 179, 90, 0.1);
+}
+
+.aircraft-editor-panel {
+  display: grid;
+  gap: 18px;
+  margin-bottom: 18px;
+  padding: 22px;
+  border: 1px solid rgba(240, 179, 90, 0.3);
+  border-radius: 30px;
+  background:
+    radial-gradient(circle at 88% 0%, rgba(240, 179, 90, 0.14), transparent 18rem),
+    linear-gradient(145deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.03)),
+    var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.aircraft-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.aircraft-editor-actions,
+.fleet-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.row-action-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.aircraft-editor-error {
+  margin: 0;
+  box-shadow: none;
+}
+
 .fleet-card-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
+}
+
+.fleet-empty-state {
+  grid-column: 1 / -1;
+  min-height: 140px;
+  padding: 24px;
+  border: 1px dashed var(--line);
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.035);
 }
 
 .fleet-aircraft-card {
@@ -2423,6 +2610,8 @@ button {
 .fleet-card-button {
   align-self: end;
   justify-self: start;
+  min-height: 38px;
+  padding: 8px 13px;
 }
 
 .fleet-detail-stack {
@@ -3056,6 +3245,7 @@ button {
 
 .ghost-button,
 .primary-button,
+.danger-button,
 .icon-button {
   border: 1px solid var(--line);
   color: var(--text);
@@ -3063,7 +3253,8 @@ button {
 }
 
 .ghost-button,
-.primary-button {
+.primary-button,
+.danger-button {
   min-height: 42px;
   padding: 10px 16px;
   border-radius: 999px;
@@ -3078,6 +3269,12 @@ button {
   background: linear-gradient(135deg, rgba(124, 207, 131, 0.26), rgba(120, 212, 207, 0.18));
 }
 
+.compact-button {
+  min-height: 34px;
+  padding: 7px 11px;
+  font-size: 0.78rem;
+}
+
 .icon-button {
   display: inline-grid;
   place-items: center;
@@ -3090,6 +3287,7 @@ button {
 
 .ghost-button:disabled,
 .primary-button:disabled,
+.danger-button:disabled,
 .icon-button:disabled,
 .action-button:disabled,
 .ai-explain-button:disabled,
@@ -3299,8 +3497,11 @@ button {
 
   .dashboard-grid,
   .dashboard-home-grid,
+  .aircraft-editor-grid,
   .detail-matrix,
+  .detail-workspace,
   .donut-chart-layout,
+  .fleet-toolbar,
   .fleet-card-grid,
   .fleet-detail-summary,
   .fleet-readiness-summary,

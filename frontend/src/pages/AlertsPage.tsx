@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 
 import { AlertsPanel } from "../components/AlertsPanel";
 import { DetailPanel } from "../components/DetailPanel";
@@ -49,10 +49,39 @@ export function AlertsPage({
   canOperate: boolean;
 }) {
   const [severityFilter, setSeverityFilter] = useState("all");
+  const detailPanelRef = useRef<HTMLDivElement>(null);
+  const [detailPanelHeight, setDetailPanelHeight] = useState<number | null>(null);
   const filteredAlerts =
     severityFilter === "all"
       ? alerts
       : alerts.filter((alert) => alert.severity === severityFilter);
+  const syncedListStyle = detailPanelHeight
+    ? ({ "--detail-panel-height": `${detailPanelHeight}px` } as CSSProperties)
+    : undefined;
+
+  useEffect(() => {
+    const node = detailPanelRef.current;
+    if (!node) {
+      return;
+    }
+
+    const updateHeight = () => {
+      const nextHeight = Math.ceil(node.getBoundingClientRect().height);
+      setDetailPanelHeight((currentHeight) => (
+        currentHeight === nextHeight ? currentHeight : nextHeight
+      ));
+    };
+
+    updateHeight();
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(node);
+    window.addEventListener("resize", updateHeight);
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", updateHeight);
+    };
+  }, []);
 
   return (
     <>
@@ -75,6 +104,7 @@ export function AlertsPage({
       </div>
 
       <section className="alerts-workspace">
+        <div className="alerts-list-sync" style={syncedListStyle}>
         <AlertsPanel
           alerts={filteredAlerts}
           className="alerts-panel-full"
@@ -84,6 +114,8 @@ export function AlertsPage({
           selectedAlert={selectedAlert}
           title="Сигналы"
         />
+        </div>
+        <div className="alerts-detail-sync-target" ref={detailPanelRef}>
         <DetailPanel
           aiExplanation={aiExplanation}
           detail={alertDetail}
@@ -97,6 +129,7 @@ export function AlertsPage({
           canOperate={canOperate}
           selectedAlert={selectedAlert}
         />
+        </div>
       </section>
     </>
   );

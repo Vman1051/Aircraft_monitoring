@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="840" viewBox="0 0 1200 840">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2f4353"/>
+    </marker>
+    <filter id="softShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#9aa8b3" flood-opacity="0.25"/>
+    </filter>
+    <style>
+      .page { fill: #ffffff; }
+      .title { font: 700 30px Georgia, "Times New Roman", serif; fill: #17222b; }
+      .subtitle { font: 400 15px Georgia, "Times New Roman", serif; fill: #52616d; }
+      .zone { fill: #f7f9fb; stroke: #c9d4dc; stroke-width: 2; rx: 26; }
+      .zone-title { font: 700 18px Georgia, "Times New Roman", serif; fill: #344653; }
+      .box { fill: #ffffff; stroke: #9fb0bc; stroke-width: 2; rx: 18; filter: url(#softShadow); }
+      .box-blue { fill: #eef7ff; stroke: #68a8d8; }
+      .box-green { fill: #effaf1; stroke: #74b87a; }
+      .box-amber { fill: #fff7e6; stroke: #e0aa45; }
+      .box-violet { fill: #f4f1ff; stroke: #9281d3; }
+      .box-gray { fill: #f8fafb; stroke: #9fb0bc; }
+      .label { font: 700 18px Arial, sans-serif; fill: #1e2a33; }
+      .small { font: 400 13px Arial, sans-serif; fill: #52616d; }
+      .tiny { font: 400 12px Arial, sans-serif; fill: #667783; }
+      .arrow { stroke: #2f4353; stroke-width: 2.2; fill: none; marker-end: url(#arrow); }
+      .arrow-dashed { stroke: #2f4353; stroke-width: 2.2; fill: none; stroke-dasharray: 8 6; marker-end: url(#arrow); }
+      .arrow-label { font: 600 13px Arial, sans-serif; fill: #2f4353; }
+      .icon { font: 700 34px Arial, sans-serif; fill: #3a5264; }
+      .db-cylinder { fill: #eef7ff; stroke: #68a8d8; stroke-width: 2; }
+    </style>
+  </defs>
+
+  <rect class="page" x="0" y="0" width="1200" height="840"/>
+  <text class="title" x="60" y="58">Структура информационных потоков интеллектуальной системы</text>
+  <text class="subtitle" x="60" y="86">Потоки данных между пользовательским интерфейсом, сервером, базой данных, ML-модулем и LLM-пояснениями</text>
+
+  <rect class="zone" x="45" y="125" width="305" height="475"/>
+  <text class="zone-title" x="70" y="160">Клиентская часть</text>
+
+  <rect class="zone" x="430" y="125" width="320" height="475"/>
+  <text class="zone-title" x="455" y="160">Серверная часть</text>
+
+  <rect class="zone" x="835" y="125" width="320" height="475"/>
+  <text class="zone-title" x="860" y="160">Данные и аналитика</text>
+
+  <rect class="box box-blue" x="80" y="210" width="230" height="105"/>
+  <text class="icon" x="104" y="260">UI</text>
+  <text class="label" x="160" y="248">Web-браузер</text>
+  <text class="small" x="160" y="274">разделы, фильтры, выбор</text>
+  <text class="small" x="160" y="294">события или агрегата</text>
+
+  <rect class="box box-blue" x="80" y="375" width="230" height="105"/>
+  <text class="icon" x="104" y="425">OP</text>
+  <text class="label" x="160" y="412">Оператор</text>
+  <text class="small" x="160" y="438">просмотр сигналов,</text>
+  <text class="small" x="160" y="458">создание задач</text>
+
+  <rect class="box box-green" x="475" y="205" width="230" height="120"/>
+  <text class="icon" x="500" y="260">API</text>
+  <text class="label" x="565" y="246">FastAPI сервер</text>
+  <text class="small" x="565" y="272">маршруты, проверки ролей,</text>
+  <text class="small" x="565" y="292">сбор контекста событий</text>
+
+  <rect class="box box-green" x="475" y="395" width="230" height="120"/>
+  <text class="icon" x="500" y="450">WF</text>
+  <text class="label" x="565" y="436">Workflow</text>
+  <text class="small" x="565" y="462">задачи, статусы, аудит,</text>
+  <text class="small" x="565" y="482">закрытие отказов</text>
+
+  <rect class="box box-gray" x="875" y="205" width="230" height="130"/>
+  <ellipse class="db-cylinder" cx="990" cy="210" rx="75" ry="22"/>
+  <rect class="db-cylinder" x="915" y="210" width="150" height="76"/>
+  <ellipse class="db-cylinder" cx="990" cy="286" rx="75" ry="22"/>
+  <text class="label" x="920" y="306">PostgreSQL</text>
+  <text class="small" x="900" y="326">эксплуатационные данные,</text>
+  <text class="small" x="900" y="346">телеметрия и история</text>
+
+  <rect class="box box-amber" x="875" y="395" width="230" height="115"/>
+  <text class="icon" x="900" y="448">ML</text>
+  <text class="label" x="965" y="434">ML-модуль</text>
+  <text class="small" x="965" y="460">RUL-прогноз, статус,</text>
+  <text class="small" x="965" y="480">anomaly score</text>
+
+  <rect class="box box-violet" x="875" y="545" width="230" height="110"/>
+  <text class="icon" x="900" y="596">AI</text>
+  <text class="label" x="965" y="584">GigaChat</text>
+  <text class="small" x="965" y="610">инженерное пояснение</text>
+  <text class="small" x="965" y="630">по запросу пользователя</text>
+
+  <rect class="box box-amber" x="475" y="635" width="230" height="75"/>
+  <text class="label" x="500" y="670">NASA C-MAPSS FD001</text>
+  <text class="small" x="500" y="694">сырьевая телеметрия двигателей</text>
+
+  <path class="arrow" d="M 310 262 C 365 262 405 262 475 262"/>
+  <text class="arrow-label" x="335" y="246">HTTP-запросы</text>
+
+  <path class="arrow" d="M 475 290 C 405 338 365 410 310 426"/>
+  <text class="arrow-label" x="330" y="378">визуализация ответа</text>
+
+  <path class="arrow" d="M 705 246 C 765 230 815 230 875 235"/>
+  <text class="arrow-label" x="735" y="214">чтение данных</text>
+
+  <path class="arrow" d="M 875 282 C 810 315 765 315 705 292"/>
+  <text class="arrow-label" x="735" y="335">результаты запроса</text>
+
+  <path class="arrow" d="M 940 395 C 890 365 795 350 705 292"/>
+  <text class="arrow-label" x="760" y="373">телеметрия и цикл</text>
+
+  <path class="arrow" d="M 875 462 C 810 462 770 450 705 435"/>
+  <text class="arrow-label" x="735" y="442">RUL и статус</text>
+
+  <path class="arrow" d="M 705 480 C 775 520 830 522 900 510"/>
+  <text class="arrow-label" x="730" y="535">запись analysis_results</text>
+
+  <path class="arrow-dashed" d="M 705 435 C 780 590 820 600 875 600"/>
+  <text class="arrow-label" x="725" y="590">контекст для AI-разбора</text>
+
+  <path class="arrow-dashed" d="M 875 620 C 800 655 735 645 705 500"/>
+  <text class="arrow-label" x="720" y="666">ответ и рекомендации</text>
+
+  <path class="arrow" d="M 590 635 C 620 585 620 555 590 515"/>
+  <text class="arrow-label" x="620" y="595">импорт в БД</text>
+
+  <path class="arrow" d="M 590 635 C 710 635 820 560 922 335"/>
+  <text class="arrow-label" x="710" y="625">telemetry_records</text>
+
+  <path class="arrow" d="M 310 426 C 365 426 410 430 475 440"/>
+  <text class="arrow-label" x="335" y="458">действия workflow</text>
+
+  <path class="arrow" d="M 705 445 C 760 445 815 320 915 320"/>
+  <text class="arrow-label" x="748" y="406">запись задач и аудита</text>
+
+  <rect x="60" y="735" width="1080" height="70" fill="#f8fafb" stroke="#d4dde4" stroke-width="1.5" rx="18"/>
+  <text class="small" x="85" y="762">Основной поток: интерфейс отправляет запросы на сервер; сервер читает и обновляет PostgreSQL, выполняет ML-расчеты и возвращает данные для визуализации.</text>
+  <text class="small" x="85" y="787">Дополнительный поток: GigaChat вызывается только по действию пользователя, после чего ответ сохраняется как AI-пояснение и может быть связан с задачей.</text>
+</svg>

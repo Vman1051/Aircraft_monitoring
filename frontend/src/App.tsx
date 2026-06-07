@@ -3,7 +3,13 @@ import type { FormEvent } from "react";
 
 import {
   completeTask,
+  createAggregate,
+  createAircraft,
+  createFlight,
   createTask,
+  deleteAggregate,
+  deleteAircraft,
+  deleteFlight,
   executeOperationAction,
   explainOperationAlert,
   fetchAggregateAnalysisResults,
@@ -26,6 +32,9 @@ import {
   login as loginRequest,
   saveAggregatePrediction,
   setAuthToken as setApiAuthToken,
+  updateAggregate,
+  updateAircraft,
+  updateFlight,
   updateTask,
 } from "./api";
 import { ActionDialog, type ActionSubmitValues } from "./components/ActionDialog";
@@ -41,13 +50,19 @@ import { FleetPage } from "./pages/FleetPage";
 import { TasksPage } from "./pages/TasksPage";
 import type {
   Aggregate,
+  AggregateCreateRequest,
   AggregatePrediction,
+  AggregateUpdateRequest,
   AiExplanation,
   Aircraft,
+  AircraftCreateRequest,
+  AircraftUpdateRequest,
   AnalyticsSummary,
   AuditLog,
   AvailableAction,
   Flight,
+  FlightCreateRequest,
+  FlightUpdateRequest,
   OperationAlert,
   OperationAlertDetail,
   OperationAlertExplanationResponse,
@@ -141,6 +156,7 @@ export default function App() {
   const [taskWorkflowError, setTaskWorkflowError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const canOperate = currentUser ? hasMinRole(currentUser, "operator") : false;
+  const canAdmin = currentUser ? hasMinRole(currentUser, "admin") : false;
 
   useEffect(() => {
     function handleHashChange() {
@@ -469,6 +485,111 @@ export default function App() {
     return prediction;
   }
 
+  async function handleCreateAircraft(payload: AircraftCreateRequest): Promise<Aircraft> {
+    if (!canAdmin) {
+      throw new Error("Создание воздушных судов доступно только администратору.");
+    }
+
+    const aircraft = await createAircraft(payload);
+    const nextData = await loadAppData();
+    setData(nextData);
+    setNotice(`Борт ${aircraft.tail_number} добавлен в базу.`);
+    return aircraft;
+  }
+
+  async function handleUpdateAircraft(aircraftId: number, payload: AircraftUpdateRequest): Promise<Aircraft> {
+    if (!canOperate) {
+      throw new Error("Редактирование воздушных судов доступно инженеру или администратору.");
+    }
+
+    const aircraft = await updateAircraft(aircraftId, payload);
+    const nextData = await loadAppData();
+    setData(nextData);
+    setNotice(`Борт ${aircraft.tail_number} обновлен.`);
+    return aircraft;
+  }
+
+  async function handleCreateFlight(payload: FlightCreateRequest): Promise<Flight> {
+    if (!canAdmin) {
+      throw new Error("Создание рейсов доступно только администратору.");
+    }
+
+    const flight = await createFlight(payload);
+    const nextData = await loadAppData();
+    setData(nextData);
+    setNotice(`Рейс ${flight.flight_number ?? `#${flight.flight_id}`} добавлен в базу.`);
+    return flight;
+  }
+
+  async function handleUpdateFlight(flightId: number, payload: FlightUpdateRequest): Promise<Flight> {
+    if (!canOperate) {
+      throw new Error("Редактирование рейсов доступно инженеру или администратору.");
+    }
+
+    const flight = await updateFlight(flightId, payload);
+    const nextData = await loadAppData();
+    setData(nextData);
+    setNotice(`Рейс ${flight.flight_number ?? `#${flight.flight_id}`} обновлен.`);
+    return flight;
+  }
+
+  async function handleDeleteFlight(flightId: number): Promise<void> {
+    if (!canAdmin) {
+      throw new Error("Удаление рейсов доступно только администратору.");
+    }
+
+    await deleteFlight(flightId);
+    const nextData = await loadAppData();
+    setData(nextData);
+    setNotice("Рейс удален из базы.");
+  }
+
+  async function handleCreateAggregate(payload: AggregateCreateRequest): Promise<Aggregate> {
+    if (!canAdmin) {
+      throw new Error("Создание агрегатов доступно только администратору.");
+    }
+
+    const aggregate = await createAggregate(payload);
+    const nextData = await loadAppData();
+    setData(nextData);
+    setNotice(`Агрегат ${aggregate.serial_number} добавлен в базу.`);
+    return aggregate;
+  }
+
+  async function handleUpdateAggregate(aggregateId: number, payload: AggregateUpdateRequest): Promise<Aggregate> {
+    if (!canOperate) {
+      throw new Error("Редактирование агрегатов доступно инженеру или администратору.");
+    }
+
+    const aggregate = await updateAggregate(aggregateId, payload);
+    const nextData = await loadAppData();
+    setData(nextData);
+    setNotice(`Агрегат ${aggregate.serial_number} обновлен.`);
+    return aggregate;
+  }
+
+  async function handleDeleteAggregate(aggregateId: number): Promise<void> {
+    if (!canAdmin) {
+      throw new Error("Удаление агрегатов доступно только администратору.");
+    }
+
+    await deleteAggregate(aggregateId);
+    const nextData = await loadAppData();
+    setData(nextData);
+    setNotice("Агрегат удален из базы.");
+  }
+
+  async function handleDeleteAircraft(aircraftId: number): Promise<void> {
+    if (!canAdmin) {
+      throw new Error("Удаление воздушных судов доступно только администратору.");
+    }
+
+    await deleteAircraft(aircraftId);
+    const nextData = await loadAppData();
+    setData(nextData);
+    setNotice("Борт удален из базы.");
+  }
+
   async function handleActionSubmit(values: ActionSubmitValues) {
     if (!pendingAction || !alertDetail || !currentUser || !canOperate) {
       return;
@@ -567,9 +688,19 @@ export default function App() {
     onTaskStatusChange: handleTaskStatusChange,
     onTaskCreate: handleTaskCreateOpen,
     onSavePrediction: handleSaveAggregatePrediction,
+    onCreateAircraft: handleCreateAircraft,
+    onUpdateAircraft: handleUpdateAircraft,
+    onDeleteAircraft: handleDeleteAircraft,
+    onCreateFlight: handleCreateFlight,
+    onUpdateFlight: handleUpdateFlight,
+    onDeleteFlight: handleDeleteFlight,
+    onCreateAggregate: handleCreateAggregate,
+    onUpdateAggregate: handleUpdateAggregate,
+    onDeleteAggregate: handleDeleteAggregate,
     taskWorkflowError,
     updatingTaskId,
     canOperate,
+    canAdmin,
     currentUser,
   });
 
@@ -654,9 +785,19 @@ function renderPage({
   onTaskStatusChange,
   onTaskCreate,
   onSavePrediction,
+  onCreateAircraft,
+  onUpdateAircraft,
+  onDeleteAircraft,
+  onCreateFlight,
+  onUpdateFlight,
+  onDeleteFlight,
+  onCreateAggregate,
+  onUpdateAggregate,
+  onDeleteAggregate,
   taskWorkflowError,
   updatingTaskId,
   canOperate,
+  canAdmin,
   currentUser,
 }: {
   activePage: PageKey;
@@ -676,9 +817,19 @@ function renderPage({
   onTaskStatusChange: (task: Task, status: string) => void;
   onTaskCreate: () => void;
   onSavePrediction: (aggregateId: number) => Promise<AggregatePrediction>;
+  onCreateAircraft: (payload: AircraftCreateRequest) => Promise<Aircraft>;
+  onUpdateAircraft: (aircraftId: number, payload: AircraftUpdateRequest) => Promise<Aircraft>;
+  onDeleteAircraft: (aircraftId: number) => Promise<void>;
+  onCreateFlight: (payload: FlightCreateRequest) => Promise<Flight>;
+  onUpdateFlight: (flightId: number, payload: FlightUpdateRequest) => Promise<Flight>;
+  onDeleteFlight: (flightId: number) => Promise<void>;
+  onCreateAggregate: (payload: AggregateCreateRequest) => Promise<Aggregate>;
+  onUpdateAggregate: (aggregateId: number, payload: AggregateUpdateRequest) => Promise<Aggregate>;
+  onDeleteAggregate: (aggregateId: number) => Promise<void>;
   taskWorkflowError: string | null;
   updatingTaskId: number | null;
   canOperate: boolean;
+  canAdmin: boolean;
   currentUser: User;
 }) {
   if (activePage === "alerts") {
@@ -716,7 +867,24 @@ function renderPage({
   }
 
   if (activePage === "fleet") {
-    return <FleetPage aggregates={data.aggregates} aircraft={data.aircraft} flights={data.flights} />;
+    return (
+      <FleetPage
+        aggregates={data.aggregates}
+        aircraft={data.aircraft}
+        canAdmin={canAdmin}
+        canOperate={canOperate}
+        flights={data.flights}
+        onCreateAggregate={onCreateAggregate}
+        onCreateAircraft={onCreateAircraft}
+        onCreateFlight={onCreateFlight}
+        onDeleteAggregate={onDeleteAggregate}
+        onDeleteAircraft={onDeleteAircraft}
+        onDeleteFlight={onDeleteFlight}
+        onUpdateAggregate={onUpdateAggregate}
+        onUpdateAircraft={onUpdateAircraft}
+        onUpdateFlight={onUpdateFlight}
+      />
+    );
   }
 
   if (activePage === "analytics") {

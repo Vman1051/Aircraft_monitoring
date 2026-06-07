@@ -1,6 +1,8 @@
 import type {
   Aggregate,
+  AggregateCreateRequest,
   AggregatePrediction,
+  AggregateUpdateRequest,
   AnalysisResult,
   AiExplanation,
   Aircraft,
@@ -9,6 +11,10 @@ import type {
   DegradationChart,
   DegradationForecast,
   Flight,
+  FlightCreateRequest,
+  FlightUpdateRequest,
+  AircraftCreateRequest,
+  AircraftUpdateRequest,
   LoginResponse,
   OperationActionExecuteRequest,
   OperationActionExecuteResponse,
@@ -147,12 +153,78 @@ export async function fetchAircraft(limit = 100): Promise<Aircraft[]> {
   return request<Aircraft[]>(`/api/aircraft?limit=${limit}`);
 }
 
+export async function createAircraft(payload: AircraftCreateRequest): Promise<Aircraft> {
+  return request<Aircraft>("/api/aircraft", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateAircraft(
+  aircraftId: number,
+  payload: AircraftUpdateRequest,
+): Promise<Aircraft> {
+  return request<Aircraft>(`/api/aircraft/${aircraftId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteAircraft(aircraftId: number): Promise<void> {
+  await request<void>(`/api/aircraft/${aircraftId}`, {
+    method: "DELETE",
+  });
+}
+
 export async function fetchAggregates(limit = 300): Promise<Aggregate[]> {
   return request<Aggregate[]>(`/api/aggregates?limit=${limit}`);
 }
 
+export async function createAggregate(payload: AggregateCreateRequest): Promise<Aggregate> {
+  return request<Aggregate>("/api/aggregates", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateAggregate(
+  aggregateId: number,
+  payload: AggregateUpdateRequest,
+): Promise<Aggregate> {
+  return request<Aggregate>(`/api/aggregates/${aggregateId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteAggregate(aggregateId: number): Promise<void> {
+  await request<void>(`/api/aggregates/${aggregateId}`, {
+    method: "DELETE",
+  });
+}
+
 export async function fetchFlights(limit = 200): Promise<Flight[]> {
   return request<Flight[]>(`/api/flights?limit=${limit}`);
+}
+
+export async function createFlight(payload: FlightCreateRequest): Promise<Flight> {
+  return request<Flight>("/api/flights", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateFlight(flightId: number, payload: FlightUpdateRequest): Promise<Flight> {
+  return request<Flight>(`/api/flights/${flightId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteFlight(flightId: number): Promise<void> {
+  await request<void>(`/api/flights/${flightId}`, {
+    method: "DELETE",
+  });
 }
 
 export async function fetchAggregateTelemetry(
@@ -242,6 +314,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     const message = await readErrorMessage(response);
     throw new Error(message || `Request failed: ${response.status}`);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
   }
 
   return response.json() as Promise<T>;

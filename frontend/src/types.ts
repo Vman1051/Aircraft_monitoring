@@ -262,6 +262,17 @@ export type Aircraft = {
   status: string | null;
 };
 
+export type AircraftCreateRequest = {
+  tail_number: string;
+  model: string;
+  manufacturer?: string;
+  aircraft_type?: string;
+  year_of_manufacture?: number;
+  status?: string;
+};
+
+export type AircraftUpdateRequest = Partial<AircraftCreateRequest>;
+
 export type Aggregate = {
   aggregate_id: number;
   aircraft_id: number;
@@ -276,6 +287,21 @@ export type Aggregate = {
   aggregate_type: string;
 };
 
+export type AggregateCreateRequest = {
+  aircraft_id: number;
+  serial_number: string;
+  position?: string;
+  model?: string;
+  manufacturer?: string;
+  installation_date?: string;
+  total_cycles?: number;
+  status?: string;
+  source_unit_number?: number;
+  aggregate_type: string;
+};
+
+export type AggregateUpdateRequest = Partial<AggregateCreateRequest>;
+
 export type Flight = {
   flight_id: number;
   aircraft_id: number;
@@ -288,6 +314,20 @@ export type Flight = {
   weather_conditions: string | null;
   status: string | null;
 };
+
+export type FlightCreateRequest = {
+  aircraft_id: number;
+  flight_number?: string;
+  departure_airport?: string;
+  arrival_airport?: string;
+  departure_time?: string;
+  arrival_time?: string;
+  flight_hours?: number;
+  weather_conditions?: string;
+  status?: string;
+};
+
+export type FlightUpdateRequest = Partial<FlightCreateRequest>;
 
 export type TelemetryRecord = {
   telemetry_id: number;

@@ -1,12 +1,14 @@
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from src.api.auth_dependencies import ROLE_ADMIN, ROLE_OPERATOR, require_min_role, require_role
 from src.database.connection import get_db
-from src.database.models import Aggregate, Aircraft, FailureEvent, Flight, MaintenanceEvent
+from src.database.models import Aggregate, Aircraft, FailureEvent, Flight, MaintenanceEvent, User
+from src.services.audit_service import create_audit_log
 
 
 router = APIRouter()
@@ -22,6 +24,24 @@ class AircraftRead(BaseModel):
     aircraft_type: str | None
     year_of_manufacture: int | None
     status: str | None
+
+
+class AircraftCreate(BaseModel):
+    tail_number: str = Field(..., min_length=2, max_length=20)
+    model: str = Field(..., min_length=2, max_length=100)
+    manufacturer: str | None = Field(default=None, max_length=100)
+    aircraft_type: str | None = Field(default=None, max_length=50)
+    year_of_manufacture: int | None = Field(default=None, ge=1900, le=2100)
+    status: str | None = Field(default=None, max_length=50)
+
+
+class AircraftUpdate(BaseModel):
+    tail_number: str | None = Field(default=None, min_length=2, max_length=20)
+    model: str | None = Field(default=None, min_length=2, max_length=100)
+    manufacturer: str | None = Field(default=None, max_length=100)
+    aircraft_type: str | None = Field(default=None, max_length=50)
+    year_of_manufacture: int | None = Field(default=None, ge=1900, le=2100)
+    status: str | None = Field(default=None, max_length=50)
 
 
 class StatusCount(BaseModel):
@@ -86,6 +106,44 @@ def list_aircraft(
         query = query.where(Aircraft.aircraft_type == aircraft_type)
 
     return list(db.scalars(query))
+
+
+@router.post("", response_model=AircraftRead, status_code=status.HTTP_201_CREATED)
+def create_aircraft(
+    request: AircraftCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(ROLE_ADMIN)),
+) -> Aircraft:
+    tail_number = _clean_required(request.tail_number)
+    if _get_aircraft_by_tail_number(db, tail_number) is not None:
+        raise HTTPException(status_code=409, detail="Aircraft tail number already exists")
+
+    aircraft = Aircraft(
+        tail_number=tail_number,
+        model=_clean_required(request.model),
+        manufacturer=_clean_optional(request.manufacturer),
+        aircraft_type=_clean_optional(request.aircraft_type),
+        year_of_manufacture=request.year_of_manufacture,
+        status=_clean_optional(request.status),
+    )
+    db.add(aircraft)
+    db.flush()
+    create_audit_log(
+        db,
+        entity_type="aircraft",
+        entity_id=aircraft.aircraft_id,
+        action="created",
+        actor_user_id=current_user.user_id,
+        actor=_actor_name(current_user),
+        details={
+            "aircraft_id": aircraft.aircraft_id,
+            "tail_number": aircraft.tail_number,
+            "model": aircraft.model,
+        },
+    )
+    db.commit()
+    db.refresh(aircraft)
+    return aircraft
 
 
 @router.get("/{aircraft_id}/overview", response_model=AircraftOverview)
@@ -183,3 +241,135 @@ def get_aircraft(aircraft_id: int, db: Session = Depends(get_db)) -> Aircraft:
     if aircraft is None:
         raise HTTPException(status_code=404, detail="Aircraft not found")
     return aircraft
+
+
+@router.patch("/{aircraft_id}", response_model=AircraftRead)
+def update_aircraft(
+    aircraft_id: int,
+    request: AircraftUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_min_role(ROLE_OPERATOR)),
+) -> Aircraft:
+    aircraft = db.get(Aircraft, aircraft_id)
+    if aircraft is None:
+        raise HTTPException(status_code=404, detail="Aircraft not found")
+
+    changes = request.model_dump(exclude_unset=True)
+    if "tail_number" in changes:
+        tail_number = _clean_required(changes["tail_number"])
+        duplicate = _get_aircraft_by_tail_number(db, tail_number)
+        if duplicate is not None and duplicate.aircraft_id != aircraft_id:
+            raise HTTPException(status_code=409, detail="Aircraft tail number already exists")
+        changes["tail_number"] = tail_number
+    if "model" in changes:
+        changes["model"] = _clean_required(changes["model"])
+    for field_name in ("manufacturer", "aircraft_type", "status"):
+        if field_name in changes:
+            changes[field_name] = _clean_optional(changes[field_name])
+
+    changed_fields: dict[str, dict[str, object | None]] = {}
+    for field_name, next_value in changes.items():
+        old_value = getattr(aircraft, field_name)
+        if old_value == next_value:
+            continue
+        setattr(aircraft, field_name, next_value)
+        changed_fields[field_name] = {
+            "old": old_value,
+            "new": next_value,
+        }
+
+    if not changed_fields:
+        return aircraft
+
+    create_audit_log(
+        db,
+        entity_type="aircraft",
+        entity_id=aircraft.aircraft_id,
+        action="updated",
+        actor_user_id=current_user.user_id,
+        actor=_actor_name(current_user),
+        details={
+            "aircraft_id": aircraft.aircraft_id,
+            "tail_number": aircraft.tail_number,
+            "changed_fields": changed_fields,
+        },
+    )
+    db.commit()
+    db.refresh(aircraft)
+    return aircraft
+
+
+@router.delete("/{aircraft_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_aircraft(
+    aircraft_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(ROLE_ADMIN)),
+) -> None:
+    aircraft = db.get(Aircraft, aircraft_id)
+    if aircraft is None:
+        raise HTTPException(status_code=404, detail="Aircraft not found")
+
+    dependencies = _aircraft_dependency_counts(db, aircraft_id)
+    if any(dependencies.values()):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Aircraft has related records and cannot be deleted. "
+                "Change its status instead or remove related records first."
+            ),
+        )
+
+    create_audit_log(
+        db,
+        entity_type="aircraft",
+        entity_id=aircraft.aircraft_id,
+        action="deleted",
+        actor_user_id=current_user.user_id,
+        actor=_actor_name(current_user),
+        details={
+            "aircraft_id": aircraft.aircraft_id,
+            "tail_number": aircraft.tail_number,
+            "model": aircraft.model,
+        },
+    )
+    db.delete(aircraft)
+    db.commit()
+
+
+def _get_aircraft_by_tail_number(db: Session, tail_number: str) -> Aircraft | None:
+    return db.scalar(select(Aircraft).where(Aircraft.tail_number == tail_number))
+
+
+def _aircraft_dependency_counts(db: Session, aircraft_id: int) -> dict[str, int]:
+    return {
+        "aggregates": db.scalar(
+            select(func.count()).select_from(Aggregate).where(Aggregate.aircraft_id == aircraft_id)
+        ) or 0,
+        "flights": db.scalar(
+            select(func.count()).select_from(Flight).where(Flight.aircraft_id == aircraft_id)
+        ) or 0,
+        "failure_events": db.scalar(
+            select(func.count()).select_from(FailureEvent).where(FailureEvent.aircraft_id == aircraft_id)
+        ) or 0,
+        "maintenance_events": db.scalar(
+            select(func.count()).select_from(MaintenanceEvent).where(MaintenanceEvent.aircraft_id == aircraft_id)
+        ) or 0,
+    }
+
+
+def _clean_required(value: str) -> str:
+    cleaned = value.strip()
+    if not cleaned:
+        raise HTTPException(status_code=422, detail="Required text field cannot be empty")
+    return cleaned
+
+
+def _clean_optional(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    return cleaned or None
+
+
+def _actor_name(user: User) -> str:
+    return user.full_name or user.username
