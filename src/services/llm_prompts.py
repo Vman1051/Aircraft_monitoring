@@ -179,6 +179,8 @@ def build_operation_alert_explanation_prompt(
         "\u0410\u043b\u0435\u0440\u0442:",
         f"- \u0422\u0438\u043f: {alert.get('alert_type', '-')}",
         f"- \u041a\u0440\u0438\u0442\u0438\u0447\u043d\u043e\u0441\u0442\u044c: {alert.get('severity', '-')}",
+        f"- \u0418\u043d\u0434\u0435\u043a\u0441 \u0440\u0438\u0441\u043a\u0430: {alert.get('risk_score', '-')}/100",
+        f"- \u0424\u0430\u043a\u0442\u043e\u0440\u044b \u0440\u0438\u0441\u043a\u0430: {', '.join(alert.get('risk_factors') or []) or '-'}",
         f"- \u0418\u0441\u0442\u043e\u0447\u043d\u0438\u043a: {alert.get('source_table', '-')}/{alert.get('source_id', '-')}",
         f"- \u041e\u043f\u0438\u0441\u0430\u043d\u0438\u0435: {alert.get('description', '-')}",
     ]

@@ -55,7 +55,10 @@ export function DetailPanel({
           <p className="eyebrow">Контекст события</p>
           <h2>{detail.alert.title}</h2>
         </div>
-        <Pill severity={detail.alert.severity} />
+        <div className="detail-heading-meta">
+          <Pill severity={detail.alert.severity} />
+          <span className="risk-chip risk-chip-large">Риск {detail.alert.risk_score}/100</span>
+        </div>
       </div>
 
       <div className="detail-matrix">
@@ -67,6 +70,8 @@ export function DetailPanel({
         />
         <ContextTile detail={detail} />
       </div>
+
+      <RiskFactors factors={detail.alert.risk_factors} />
 
       <div className="detail-workspace">
         <div className="detail-workspace-main">
@@ -103,6 +108,23 @@ export function DetailPanel({
             selectedSavedAiExplanation={selectedSavedAiExplanation}
           />
         </aside>
+      </div>
+    </section>
+  );
+}
+
+function RiskFactors({ factors }: { factors: string[] }) {
+  if (!factors.length) {
+    return null;
+  }
+
+  return (
+    <section className="risk-factors">
+      <h3>Факторы риска</h3>
+      <div>
+        {factors.map((factor) => (
+          <span key={factor}>{factor}</span>
+        ))}
       </div>
     </section>
   );

@@ -9,6 +9,8 @@ from pydantic import BaseModel, Field
 class OperationAlert(BaseModel):
     alert_type: str
     severity: str
+    risk_score: int = 0
+    risk_factors: list[str] = Field(default_factory=list)
     aircraft_id: int | None
     tail_number: str | None
     aggregate_id: int | None

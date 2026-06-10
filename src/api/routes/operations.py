@@ -52,6 +52,7 @@ SEVERITY_WARNING = "warning"
 SEVERITY_INFO = "info"
 SEVERITY_NORMAL = "normal"
 MAX_ALERT_CANDIDATES = 500
+MIN_OPERATION_ALERT_RISK_SCORE = 35
 
 
 @router.get("/summary", response_model=OperationSummary)
@@ -83,7 +84,8 @@ def list_operation_alerts(
         *_get_maintenance_alerts(db, candidate_limit),
     ]
     alerts.sort(key=_alert_sort_key)
-    return alerts[:limit]
+    significant_alerts = _filter_significant_alerts(alerts)
+    return significant_alerts[:limit]
 
 
 @router.post("/actions/execute", response_model=OperationActionExecuteResponse)
@@ -299,10 +301,13 @@ def _get_prediction_alerts(db: Session, limit: int) -> list[OperationAlert]:
             if analysis.rul_status == RUL_STATUS_CRITICAL or analysis.anomaly_detected
             else SEVERITY_WARNING
         )
+        risk_score = _prediction_risk_score(analysis)
         alerts.append(
             OperationAlert(
                 alert_type="critical_prediction" if severity == SEVERITY_CRITICAL else "warning_prediction",
                 severity=severity,
+                risk_score=risk_score,
+                risk_factors=_prediction_risk_factors(analysis),
                 aircraft_id=aircraft_id,
                 tail_number=tail_number,
                 aggregate_id=analysis.aggregate_id,
@@ -365,10 +370,13 @@ def _get_failure_alerts(db: Session, limit: int) -> list[OperationAlert]:
             if failure.severity in HIGH_FAILURE_SEVERITIES
             else SEVERITY_WARNING
         )
+        risk_score = _failure_risk_score(failure)
         alerts.append(
             OperationAlert(
                 alert_type="active_failure",
                 severity=severity,
+                risk_score=risk_score,
+                risk_factors=_failure_risk_factors(failure),
                 aircraft_id=failure.aircraft_id,
                 tail_number=tail_number,
                 aggregate_id=failure.aggregate_id,
@@ -419,10 +427,13 @@ def _get_maintenance_alerts(db: Session, limit: int) -> list[OperationAlert]:
     alerts = []
     for maintenance, tail_number, serial_number, aggregate_type in rows:
         severity = SEVERITY_WARNING if maintenance.failure_id else SEVERITY_INFO
+        risk_score = _maintenance_risk_score(maintenance)
         alerts.append(
             OperationAlert(
                 alert_type="active_maintenance",
                 severity=severity,
+                risk_score=risk_score,
+                risk_factors=_maintenance_risk_factors(maintenance),
                 aircraft_id=maintenance.aircraft_id,
                 tail_number=tail_number,
                 aggregate_id=maintenance.aggregate_id,
@@ -942,6 +953,8 @@ def _operation_alert_from_analysis(
     return OperationAlert(
         alert_type=_prediction_alert_type(severity),
         severity=severity,
+        risk_score=_prediction_risk_score(analysis),
+        risk_factors=_prediction_risk_factors(analysis),
         aircraft_id=aircraft.aircraft_id,
         tail_number=aircraft.tail_number,
         aggregate_id=analysis.aggregate_id,
@@ -989,6 +1002,8 @@ def _operation_alert_from_failure(
     return OperationAlert(
         alert_type="active_failure" if is_active else "failure_event",
         severity=severity,
+        risk_score=_failure_risk_score(failure),
+        risk_factors=_failure_risk_factors(failure),
         aircraft_id=failure.aircraft_id,
         tail_number=tail_number,
         aggregate_id=failure.aggregate_id,
@@ -1029,6 +1044,8 @@ def _operation_alert_from_maintenance(
             if is_active and maintenance.failure_id
             else SEVERITY_INFO
         ),
+        risk_score=_maintenance_risk_score(maintenance),
+        risk_factors=_maintenance_risk_factors(maintenance),
         aircraft_id=maintenance.aircraft_id,
         tail_number=tail_number,
         aggregate_id=maintenance.aggregate_id,
@@ -1063,6 +1080,8 @@ def _operation_alert_from_flight(flight: Flight, aircraft: Aircraft | None) -> O
     return OperationAlert(
         alert_type="flight_event",
         severity=SEVERITY_INFO,
+        risk_score=10,
+        risk_factors=["Рейс используется как контекст эксплуатации"],
         aircraft_id=flight.aircraft_id,
         tail_number=tail_number,
         aggregate_id=None,
@@ -1207,17 +1226,144 @@ def _details_int(details: dict[str, Any], key: str) -> int | None:
         return None
 
 
-def _alert_sort_key(alert: OperationAlert) -> tuple[int, float, int]:
+def _alert_sort_key(alert: OperationAlert) -> tuple[int, int, float, int]:
     severity_order = {
         SEVERITY_CRITICAL: 0,
         SEVERITY_WARNING: 1,
         SEVERITY_INFO: 2,
     }
     return (
+        -alert.risk_score,
         severity_order.get(alert.severity, 9),
         -_timestamp(alert.created_at),
         -alert.source_id,
     )
+
+
+def _filter_significant_alerts(alerts: list[OperationAlert]) -> list[OperationAlert]:
+    significant_alerts = [
+        alert for alert in alerts if alert.risk_score >= MIN_OPERATION_ALERT_RISK_SCORE
+    ]
+    return significant_alerts or alerts
+
+
+def _prediction_risk_score(analysis: AnalysisResult) -> int:
+    score = 20
+    score += _rul_risk_points(analysis.predicted_rul)
+    score += _anomaly_risk_points(analysis.anomaly_score)
+
+    if analysis.rul_status == RUL_STATUS_CRITICAL:
+        score += 25
+    elif analysis.rul_status == RUL_STATUS_WARNING:
+        score += 12
+
+    if analysis.anomaly_detected:
+        score += 5
+
+    return _clamp_score(score)
+
+
+def _prediction_risk_factors(analysis: AnalysisResult) -> list[str]:
+    factors: list[str] = []
+    if analysis.predicted_rul <= 20:
+        factors.append("Критически низкий прогноз RUL")
+    elif analysis.predicted_rul <= 50:
+        factors.append("RUL требует контроля")
+
+    if analysis.anomaly_detected:
+        factors.append("Обнаружены признаки аномального поведения")
+    if analysis.anomaly_score is not None and analysis.anomaly_score >= Decimal("0.45"):
+        factors.append("Повышенный показатель аномальности")
+    if analysis.rul_status:
+        factors.append(f"Статус RUL: {analysis.rul_status}")
+    return factors or ["Сохраненный результат RUL-анализа"]
+
+
+def _failure_risk_score(failure: FailureEvent) -> int:
+    score = 25
+    if failure.status in ACTIVE_FAILURE_STATUSES:
+        score += 15
+
+    severity_points = {
+        "Критическая": 45,
+        "Высокая": 38,
+        "Средняя": 22,
+        "Низкая": 8,
+    }
+    score += severity_points.get(failure.severity or "", 12)
+
+    if failure.flight_phase in {"Взлет", "Набор высоты", "Посадка"}:
+        score += 5
+
+    return _clamp_score(score)
+
+
+def _failure_risk_factors(failure: FailureEvent) -> list[str]:
+    factors = [f"Серьезность отказа: {failure.severity or '-'}"]
+    if failure.status in ACTIVE_FAILURE_STATUSES:
+        factors.append("Отказ находится в активном статусе")
+    if failure.flight_phase:
+        factors.append(f"Фаза обнаружения: {failure.flight_phase}")
+    return factors
+
+
+def _maintenance_risk_score(maintenance: MaintenanceEvent) -> int:
+    score = 15
+    if maintenance.status == "В процессе":
+        score += 18
+    elif maintenance.status == "Запланировано":
+        score += 10
+
+    if maintenance.failure_id is not None:
+        score += 28
+
+    if (
+        maintenance.status in ACTIVE_MAINTENANCE_STATUSES
+        and maintenance.planned_date is not None
+        and maintenance.planned_date < date.today()
+    ):
+        score += 15
+
+    return _clamp_score(score)
+
+
+def _maintenance_risk_factors(maintenance: MaintenanceEvent) -> list[str]:
+    factors = [f"Статус ТО: {maintenance.status or '-'}"]
+    if maintenance.failure_id is not None:
+        factors.append("ТО связано с отказом")
+    if (
+        maintenance.status in ACTIVE_MAINTENANCE_STATUSES
+        and maintenance.planned_date is not None
+        and maintenance.planned_date < date.today()
+    ):
+        factors.append("Плановая дата ТО уже наступила")
+    return factors
+
+
+def _rul_risk_points(predicted_rul: int | None) -> int:
+    if predicted_rul is None:
+        return 0
+    if predicted_rul <= 0:
+        return 35
+    if predicted_rul <= 10:
+        return 32
+    if predicted_rul <= 20:
+        return 28
+    if predicted_rul <= 50:
+        return 18
+    if predicted_rul <= 80:
+        return 8
+    return 0
+
+
+def _anomaly_risk_points(anomaly_score: Decimal | None) -> int:
+    if anomaly_score is None:
+        return 0
+    return min(25, int(round(float(anomaly_score) * 25)))
+
+
+def _clamp_score(value: int) -> int:
+    return max(0, min(100, value))
 
 
 def _timeline_sort_key(event: OperationTimelineEvent) -> tuple[float, int]:

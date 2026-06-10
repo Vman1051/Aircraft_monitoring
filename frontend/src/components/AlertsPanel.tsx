@@ -52,6 +52,7 @@ export function AlertsPanel({
               <span className="alert-content">
                 <span className="alert-meta">
                   <Pill severity={alert.severity} />
+                  <span className="risk-chip">Риск {alert.risk_score}/100</span>
                   <span>{formatDate(alert.created_at)}</span>
                 </span>
                 <strong>{alert.title}</strong>

@@ -747,6 +747,7 @@ export default function App() {
             aiExplanation,
             selectedSavedAiExplanation,
           )}
+          defaultPriority={buildTaskDefaultPriority(alertDetail)}
           defaultTitle={buildTaskDefaultTitle(alertDetail)}
           error={taskError}
           isOpen={isTaskDialogOpen}
@@ -983,11 +984,27 @@ function buildTaskDefaultDescription(
 
   aiExplanation = aiExplanation ?? savedAiExplanationToResponse(savedAiExplanation);
   const parts = [
+    `Индекс риска: ${alertDetail.alert.risk_score}/100.`,
     alertDetail.alert.description,
     aiExplanation?.answer ? `AI-разбор:\n${aiExplanation.answer}` : "",
   ].filter(Boolean);
 
   return parts.join("\n\n");
+}
+
+function buildTaskDefaultPriority(alertDetail: OperationAlertDetail | null) {
+  const riskScore = alertDetail?.alert.risk_score ?? 0;
+
+  if (riskScore >= 85) {
+    return "Критический";
+  }
+  if (riskScore >= 60) {
+    return "Высокий";
+  }
+  if (riskScore >= 35) {
+    return "Средний";
+  }
+  return "Низкий";
 }
 
 function savedAiExplanationToResponse(

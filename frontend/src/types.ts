@@ -76,6 +76,8 @@ export type OperationSummary = {
 export type OperationAlert = {
   alert_type: string;
   severity: Severity;
+  risk_score: number;
+  risk_factors: string[];
   aircraft_id: number | null;
   tail_number: string | null;
   aggregate_id: number | null;

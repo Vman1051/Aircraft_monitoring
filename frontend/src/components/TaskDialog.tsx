@@ -12,6 +12,7 @@ export type TaskSubmitValues = {
 type TaskDialogProps = {
   defaultTitle: string;
   defaultDescription: string;
+  defaultPriority: string;
   error: string | null;
   isOpen: boolean;
   isSubmitting: boolean;
@@ -24,6 +25,7 @@ const priorities = ["Средний", "Высокий", "Критический"
 export function TaskDialog({
   defaultTitle,
   defaultDescription,
+  defaultPriority,
   error,
   isOpen,
   isSubmitting,
@@ -33,7 +35,7 @@ export function TaskDialog({
   const [values, setValues] = useState<TaskSubmitValues>({
     title: defaultTitle,
     description: defaultDescription,
-    priority: "Высокий",
+    priority: defaultPriority,
     assignedTo: "",
     createdBy: "",
     dueDate: "",
@@ -44,13 +46,13 @@ export function TaskDialog({
       setValues({
         title: defaultTitle,
         description: defaultDescription,
-        priority: "Высокий",
+        priority: defaultPriority,
         assignedTo: "",
         createdBy: "",
         dueDate: "",
       });
     }
-  }, [defaultDescription, defaultTitle, isOpen]);
+  }, [defaultDescription, defaultPriority, defaultTitle, isOpen]);
 
   if (!isOpen) {
     return null;

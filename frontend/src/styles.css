@@ -938,8 +938,34 @@ button {
   display: flex;
   gap: 8px;
   align-items: center;
+  flex-wrap: wrap;
   color: var(--muted);
   font-size: 0.78rem;
+}
+
+.risk-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid rgba(240, 179, 90, 0.34);
+  border-radius: 999px;
+  padding: 3px 8px;
+  color: #ffe2a5;
+  background: rgba(240, 179, 90, 0.1);
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.risk-chip-large {
+  padding: 5px 10px;
+  font-size: 0.82rem;
+}
+
+.detail-heading-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .alert-content strong {
@@ -967,6 +993,34 @@ button {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
+}
+
+.risk-factors {
+  margin: 14px 0 18px;
+  padding: 14px;
+  border: 1px solid rgba(240, 179, 90, 0.24);
+  border-radius: 18px;
+  background: rgba(240, 179, 90, 0.055);
+}
+
+.risk-factors h3 {
+  margin: 0 0 10px;
+  font-size: 0.95rem;
+}
+
+.risk-factors div {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.risk-factors span {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  padding: 6px 10px;
+  color: var(--soft);
+  background: rgba(255, 255, 255, 0.045);
+  font-size: 0.82rem;
 }
 
 .detail-workspace {
