@@ -1,15 +1,14 @@
-import type { CSSProperties } from "react";
-
 import { AlertsPanel } from "../components/AlertsPanel";
 import { SummarySection } from "../components/SummarySection";
 import { SystemStatusCard } from "../components/SystemStatusCard";
 import type {
   Aggregate,
   Aircraft,
-  AnalyticsSummary,
   OperationAlert,
   OperationSummary,
+  PredictionQuality,
   SystemStatus,
+  Task,
 } from "../types";
 
 type ChartItem = {
@@ -21,10 +20,12 @@ type ChartItem = {
 export function DashboardPage({
   systemStatus,
   summary,
-  analytics,
+  predictionQuality,
   alerts,
   aircraft,
   aggregates,
+  flightsCount,
+  tasks,
   selectedAlert,
   isLoading,
   onSelectAlert,
@@ -32,10 +33,12 @@ export function DashboardPage({
 }: {
   systemStatus: SystemStatus | null;
   summary: OperationSummary | null;
-  analytics: AnalyticsSummary | null;
+  predictionQuality: PredictionQuality | null;
   alerts: OperationAlert[];
   aircraft: Aircraft[];
   aggregates: Aggregate[];
+  flightsCount: number;
+  tasks: Task[];
   selectedAlert: OperationAlert | null;
   isLoading: boolean;
   onSelectAlert: (alert: OperationAlert) => void;
@@ -58,123 +61,132 @@ export function DashboardPage({
       </section>
 
       <section className="dashboard-home-grid">
-        <SummarySection className="summary-panel-dashboard" summary={summary} isLoading={isLoading} />
+        <SummarySection
+          alerts={alerts}
+          className="summary-panel-dashboard"
+          summary={summary}
+          isLoading={isLoading}
+          showStatusPill={false}
+        />
 
         <AlertsPanel
           alerts={alerts}
           className="alerts-panel-preview"
-          eyebrow="Топ очереди"
+          eyebrow="Top queue"
           isLoading={isLoading}
           maxItems={4}
           onSelectAlert={handlePrioritySelect}
           selectedAlert={selectedAlert}
+          showCount={false}
+          showFootnote={false}
           title="Приоритетные сигналы"
         />
 
-        <DataReadinessPanel analytics={analytics} aggregates={aggregates} />
+        <AnalyticsSnapshotPanel quality={predictionQuality} />
 
-        <AlertSeverityDonut
-          items={buildAlertSeverityItems(summary)}
-          title="Сигналы по критичности"
-          eyebrow="Alert mix"
-        />
-        <FleetReadinessGrid aircraft={aircraft} />
+        <WorkflowOverviewPanel tasks={tasks} />
+        <FleetReadinessGrid aircraft={aircraft} flightsCount={flightsCount} />
         <AggregateControlPanel aggregates={aggregates} />
       </section>
     </>
   );
 }
 
-function DataReadinessPanel({
-  analytics,
-  aggregates,
-}: {
-  analytics: AnalyticsSummary | null;
-  aggregates: Aggregate[];
-}) {
-  const telemetryCount = analytics?.telemetry_enabled_aggregates_count ?? 0;
-  const aggregatesCount = analytics?.aggregates_count ?? aggregates.length;
-  const telemetryShare = aggregatesCount ? Math.round((telemetryCount / aggregatesCount) * 100) : 0;
+function AnalyticsSnapshotPanel({ quality }: { quality: PredictionQuality | null }) {
+  const evaluatedCount = quality?.evaluated_count ?? 0;
+  const predictionsCount = quality?.predictions_count ?? 0;
 
   return (
     <section className="data-readiness-panel">
       <div>
-        <p className="eyebrow">Контур данных</p>
-        <h2>Покрытие телеметрией</h2>
+        <p className="eyebrow">ML analytics</p>
+        <h2>Качество прогноза</h2>
       </div>
 
-      <div className="readiness-meter" style={{ "--meter-value": `${telemetryShare}%` } as CSSProperties}>
-        <strong>{telemetryShare}%</strong>
-        <span>агрегатов с телеметрией</span>
+      <div className="ml-quality-focus">
+        <span>MAE</span>
+        <strong>{formatCycles(quality?.mean_absolute_error ?? null)}</strong>
+        <small>средняя абсолютная ошибка RUL</small>
       </div>
 
-      <div className="readiness-stats">
+      <div className="ml-analytics-grid">
         <span>
-          <strong>{analytics?.flights_count ?? 0}</strong>
-          рейсов
+          <strong>{formatSignedCycles(quality?.mean_signed_error ?? null)}</strong>
+          смещение
         </span>
         <span>
-          <strong>{analytics?.failures_count ?? 0}</strong>
-          отказов
+          <strong>{evaluatedCount}/{predictionsCount}</strong>
+          оценено
         </span>
         <span>
-          <strong>{analytics?.maintenance_count ?? 0}</strong>
-          событий ТО
+          <strong>{formatErrorRange(quality)}</strong>
+          диапазон ошибки
+        </span>
+        <span>
+          <strong>{quality?.exact_count ?? 0}</strong>
+          точных попаданий
         </span>
       </div>
     </section>
   );
 }
 
-function AlertSeverityDonut({
-  eyebrow,
-  title,
-  items,
-}: {
-  eyebrow: string;
-  title: string;
-  items: ChartItem[];
-}) {
-  const total = items.reduce((sum, item) => sum + item.value, 0);
+function WorkflowOverviewPanel({ tasks }: { tasks: Task[] }) {
+  const now = Date.now();
+  const openCount = tasks.filter((task) => task.status === "Открыта").length;
+  const inProgressCount = tasks.filter((task) => task.status === "В работе").length;
+  const completedCount = tasks.filter((task) => task.status === "Выполнена").length;
+  const linkedSignalsCount = new Set(tasks.map((task) => `${task.source_table}:${task.source_id}`)).size;
+  const overdueCount = tasks.filter((task) => {
+    if (!task.due_date || task.status === "Выполнена" || task.status === "Отменена") {
+      return false;
+    }
+    return new Date(task.due_date).getTime() < now;
+  }).length;
 
   return (
-    <section className="mini-chart-card donut-chart-card">
+    <section className="mini-chart-card workflow-overview-card">
       <div className="panel-heading compact">
         <div>
-          <p className="eyebrow">{eyebrow}</p>
-          <h2>{title}</h2>
+          <p className="eyebrow">Workflow</p>
+          <h2>Работы по сигналам</h2>
         </div>
+        <span className="count-chip">{tasks.length}</span>
       </div>
 
-      <div className="donut-chart-layout">
-        <div
-          aria-label={`Всего сигналов: ${total}`}
-          className="donut-chart"
-          role="img"
-          style={{ background: buildDonutGradient(items) } as CSSProperties}
-        >
-          <div>
-            <strong>{total}</strong>
-            <span>сигналов</span>
-          </div>
-        </div>
+      <div className="workflow-score">
+        <strong>{linkedSignalsCount}</strong>
+        <span>сигналов с задачами</span>
+      </div>
 
-        <div className="donut-legend">
-          {items.map((item) => (
-            <div className="donut-legend-row" key={item.label}>
-              <span className={`donut-dot donut-dot-${item.tone ?? "info"}`} />
-              <strong>{item.label}</strong>
-              <span>{item.value}</span>
-              <small>{formatShare(item.value, total)}</small>
-            </div>
-          ))}
-        </div>
+      <div className="workflow-grid">
+        <WorkflowMetric label="Открыто" value={openCount} tone="info" />
+        <WorkflowMetric label="В работе" value={inProgressCount} tone="warning" />
+        <WorkflowMetric label="Выполнено" value={completedCount} tone="normal" />
+        <WorkflowMetric label="Просрочено" value={overdueCount} tone="critical" />
       </div>
     </section>
   );
 }
 
-function FleetReadinessGrid({ aircraft }: { aircraft: Aircraft[] }) {
+function WorkflowMetric({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: number;
+  tone: NonNullable<ChartItem["tone"]>;
+}) {
+  return (
+    <article className={`workflow-metric workflow-metric-${tone}`}>
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </article>
+  );
+}
+
+function FleetReadinessGrid({ aircraft, flightsCount }: { aircraft: Aircraft[]; flightsCount: number }) {
   const readyCount = aircraft.filter((item) => fleetStatusTone(item.status) === "normal").length;
   const attentionCount = aircraft.filter((item) => fleetStatusTone(item.status) === "warning").length;
   const groundedCount = aircraft.filter((item) => fleetStatusTone(item.status) === "critical").length;
@@ -214,6 +226,10 @@ function FleetReadinessGrid({ aircraft }: { aircraft: Aircraft[] }) {
         <span>
           <strong>{groundedCount}</strong>
           выведены
+        </span>
+        <span>
+          <strong>{flightsCount}</strong>
+          рейсов
         </span>
       </div>
     </section>
@@ -269,30 +285,33 @@ function AggregateControlPanel({ aggregates }: { aggregates: Aggregate[] }) {
   );
 }
 
-function buildAlertSeverityItems(summary: OperationSummary | null): ChartItem[] {
-  return [
-    { label: "Критично", value: summary?.critical_alerts_count ?? 0, tone: "critical" },
-    { label: "Внимание", value: summary?.warning_alerts_count ?? 0, tone: "warning" },
-    { label: "Инфо", value: summary?.info_alerts_count ?? 0, tone: "normal" },
-  ];
+function formatCycles(value: number | null) {
+  if (value === null) {
+    return "-";
+  }
+  return `${formatDecimal(value)} циклов`;
 }
 
-function buildDonutGradient(items: ChartItem[]) {
-  const total = items.reduce((sum, item) => sum + item.value, 0);
-
-  if (!total) {
-    return "conic-gradient(rgba(255, 255, 255, 0.1) 0deg 360deg)";
+function formatSignedCycles(value: number | null) {
+  if (value === null) {
+    return "-";
   }
+  const sign = value > 0 ? "+" : "";
+  return `${sign}${formatDecimal(value)} циклов`;
+}
 
-  let cursor = 0;
-  const segments = items.map((item) => {
-    const start = cursor;
-    const end = cursor + (item.value / total) * 360;
-    cursor = end;
-    return `${toneColor(item.tone)} ${start.toFixed(2)}deg ${end.toFixed(2)}deg`;
+function formatErrorRange(quality: PredictionQuality | null) {
+  if (!quality || quality.min_error === null || quality.max_error === null) {
+    return "-";
+  }
+  return `${quality.min_error}…${quality.max_error} циклов`;
+}
+
+function formatDecimal(value: number) {
+  return value.toLocaleString("ru-RU", {
+    maximumFractionDigits: 1,
+    minimumFractionDigits: 1,
   });
-
-  return `conic-gradient(${segments.join(", ")})`;
 }
 
 function formatShare(value: number, total: number) {
@@ -300,19 +319,6 @@ function formatShare(value: number, total: number) {
     return "0%";
   }
   return `${Math.round((value / total) * 100)}%`;
-}
-
-function toneColor(tone: ChartItem["tone"]) {
-  if (tone === "critical") {
-    return "var(--red)";
-  }
-  if (tone === "warning") {
-    return "var(--amber)";
-  }
-  if (tone === "normal") {
-    return "var(--green)";
-  }
-  return "var(--cyan)";
 }
 
 function fleetStatusTone(status: string | null): NonNullable<ChartItem["tone"]> {

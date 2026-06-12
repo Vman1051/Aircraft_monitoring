@@ -1,4 +1,5 @@
 import { formatDate } from "../lib/format";
+import { alertRiskTone } from "../lib/alertRisk";
 import type { OperationAlert } from "../types";
 import { Pill } from "./Pill";
 
@@ -11,6 +12,8 @@ export function AlertsPanel({
   title = "Активные сигналы",
   maxItems,
   className = "",
+  showCount = true,
+  showFootnote = true,
 }: {
   alerts: OperationAlert[];
   selectedAlert: OperationAlert | null;
@@ -20,6 +23,8 @@ export function AlertsPanel({
   title?: string;
   maxItems?: number;
   className?: string;
+  showCount?: boolean;
+  showFootnote?: boolean;
 }) {
   const visibleAlerts = maxItems ? alerts.slice(0, maxItems) : alerts;
 
@@ -30,7 +35,7 @@ export function AlertsPanel({
           <p className="eyebrow">{eyebrow}</p>
           <h2>{title}</h2>
         </div>
-        <span className="count-chip">{alerts.length}</span>
+        {showCount ? <span className="count-chip">{alerts.length}</span> : null}
       </div>
 
       <div className="alert-list">
@@ -39,33 +44,37 @@ export function AlertsPanel({
             <div className="alert-card skeleton-block" key={index} />
           ))
         ) : visibleAlerts.length ? (
-          visibleAlerts.map((alert) => (
-            <button
-              className={`alert-card ${
-                isSameAlert(alert, selectedAlert) ? "alert-card-active" : ""
-              }`}
-              key={`${alert.source_table}-${alert.source_id}`}
-              onClick={() => onSelectAlert(alert)}
-              type="button"
-            >
-              <span className={`alert-rail rail-${alert.severity}`} />
-              <span className="alert-content">
-                <span className="alert-meta">
-                  <Pill severity={alert.severity} />
-                  <span className="risk-chip">Риск {alert.risk_score}/100</span>
-                  <span>{formatDate(alert.created_at)}</span>
+          visibleAlerts.map((alert) => {
+            const riskTone = alertRiskTone(alert);
+
+            return (
+              <button
+                className={`alert-card ${
+                  isSameAlert(alert, selectedAlert) ? "alert-card-active" : ""
+                }`}
+                key={`${alert.source_table}-${alert.source_id}`}
+                onClick={() => onSelectAlert(alert)}
+                type="button"
+              >
+                <span className={`alert-rail rail-${riskTone}`} />
+                <span className="alert-content">
+                  <span className="alert-meta">
+                    <Pill severity={riskTone} />
+                    <span className="risk-chip">Риск {alert.risk_score}/100</span>
+                    <span>{formatDate(alert.created_at)}</span>
+                  </span>
+                  <strong>{alert.title}</strong>
+                  <span>{alert.description}</span>
                 </span>
-                <strong>{alert.title}</strong>
-                <span>{alert.description}</span>
-              </span>
-            </button>
-          ))
+              </button>
+            );
+          })
         ) : (
           <div className="empty-state">Активных сигналов нет</div>
         )}
       </div>
 
-      {maxItems && alerts.length > maxItems ? (
+      {showFootnote && maxItems && alerts.length > maxItems ? (
         <p className="panel-footnote">Показано {maxItems} из {alerts.length}. Полный список в разделе “Сигналы”.</p>
       ) : null}
     </section>

@@ -27,6 +27,7 @@ import {
   fetchOperationDashboard,
   fetchPredictionAttention,
   fetchPredictionQuality,
+  fetchRecentAiExplanations,
   fetchSystemStatus,
   fetchTasks,
   login as loginRequest,
@@ -48,6 +49,7 @@ import { AnalyticsPage } from "./pages/AnalyticsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { FleetPage } from "./pages/FleetPage";
 import { TasksPage } from "./pages/TasksPage";
+import { selectAttentionQueueAlerts } from "./lib/alertRisk";
 import type {
   Aggregate,
   AggregateCreateRequest,
@@ -911,14 +913,16 @@ function renderPage({
     <DashboardPage
       aircraft={data.aircraft}
       aggregates={data.aggregates}
-      alerts={data.dashboard?.alerts ?? data.alerts}
-      analytics={data.analyticsSummary}
+      alerts={data.alerts}
+      flightsCount={data.analyticsSummary?.flights_count ?? 0}
       isLoading={isLoading}
       onOpenAlertsPage={onOpenAlertsPage}
       onSelectAlert={onSelectAlert}
+      predictionQuality={data.predictionQuality}
       selectedAlert={selectedAlert}
       summary={data.dashboard?.summary ?? null}
       systemStatus={data.systemStatus}
+      tasks={data.tasks}
     />
   );
 }
@@ -936,10 +940,11 @@ async function loadAppData(): Promise<LoadedAppState> {
     predictionAttention,
     auditLogs,
     tasks,
+    aiExplanations,
   ] = await Promise.all([
     fetchSystemStatus(),
     fetchOperationDashboard(6),
-    fetchOperationAlerts(100),
+    fetchOperationAlerts(200),
     fetchAircraft(200),
     fetchAggregates(300),
     fetchFlights(200),
@@ -948,12 +953,15 @@ async function loadAppData(): Promise<LoadedAppState> {
     fetchPredictionAttention(20),
     fetchAuditLogs(50),
     fetchTasks(100),
+    fetchRecentAiExplanations(200),
   ]);
+
+  const attentionQueueAlerts = selectAttentionQueueAlerts(alerts, undefined, aiExplanations);
 
   return {
     systemStatus,
     dashboard,
-    alerts,
+    alerts: attentionQueueAlerts,
     aircraft,
     aggregates,
     flights,

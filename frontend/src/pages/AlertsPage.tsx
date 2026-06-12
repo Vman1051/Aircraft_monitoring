@@ -2,6 +2,7 @@ import { type CSSProperties, useEffect, useRef, useState } from "react";
 
 import { AlertsPanel } from "../components/AlertsPanel";
 import { DetailPanel } from "../components/DetailPanel";
+import { type AlertRiskFilter, matchesAlertRiskFilter } from "../lib/alertRisk";
 import type {
   AiExplanation,
   AvailableAction,
@@ -10,7 +11,7 @@ import type {
   OperationAlertExplanationResponse,
 } from "../types";
 
-const severityFilters = [
+const riskFilters: { value: AlertRiskFilter; label: string }[] = [
   { value: "all", label: "Все" },
   { value: "critical", label: "Критичные" },
   { value: "warning", label: "Предупреждения" },
@@ -48,13 +49,13 @@ export function AlertsPage({
   onTaskCreate: () => void;
   canOperate: boolean;
 }) {
-  const [severityFilter, setSeverityFilter] = useState("all");
+  const [riskFilter, setRiskFilter] = useState<AlertRiskFilter>("all");
   const detailPanelRef = useRef<HTMLDivElement>(null);
   const [detailPanelHeight, setDetailPanelHeight] = useState<number | null>(null);
   const filteredAlerts =
-    severityFilter === "all"
+    riskFilter === "all"
       ? alerts
-      : alerts.filter((alert) => alert.severity === severityFilter);
+      : alerts.filter((alert) => matchesAlertRiskFilter(alert, riskFilter));
   const syncedListStyle = detailPanelHeight
     ? ({ "--detail-panel-height": `${detailPanelHeight}px` } as CSSProperties)
     : undefined;
@@ -91,11 +92,11 @@ export function AlertsPage({
       />
 
       <div className="filter-row">
-        {severityFilters.map((filter) => (
+        {riskFilters.map((filter) => (
           <button
-            className={`filter-chip ${severityFilter === filter.value ? "filter-chip-active" : ""}`}
+            className={`filter-chip ${riskFilter === filter.value ? "filter-chip-active" : ""}`}
             key={filter.value}
-            onClick={() => setSeverityFilter(filter.value)}
+            onClick={() => setRiskFilter(filter.value)}
             type="button"
           >
             {filter.label}

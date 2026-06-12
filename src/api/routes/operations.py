@@ -53,6 +53,8 @@ SEVERITY_INFO = "info"
 SEVERITY_NORMAL = "normal"
 MAX_ALERT_CANDIDATES = 500
 MIN_OPERATION_ALERT_RISK_SCORE = 35
+WARNING_OPERATION_ALERT_RISK_SCORE = 65
+CRITICAL_OPERATION_ALERT_RISK_SCORE = 90
 
 
 @router.get("/summary", response_model=OperationSummary)
@@ -263,11 +265,7 @@ def _build_operation_summary(db: Session) -> OperationSummary:
 
 
 def _get_prediction_alerts(db: Session, limit: int) -> list[OperationAlert]:
-    latest_analysis_ids = (
-        select(func.max(AnalysisResult.analysis_id).label("analysis_id"))
-        .group_by(AnalysisResult.aggregate_id)
-        .subquery()
-    )
+    latest_analysis_ids = _latest_analysis_ids_subquery()
     rows = db.execute(
         select(
             AnalysisResult,
@@ -365,18 +363,19 @@ def _get_failure_alerts(db: Session, limit: int) -> list[OperationAlert]:
 
     alerts = []
     for failure, tail_number, serial_number, aggregate_type in rows:
+        latest_analysis = _get_latest_analysis_result(db, failure.aggregate_id)
         severity = (
             SEVERITY_CRITICAL
             if failure.severity in HIGH_FAILURE_SEVERITIES
             else SEVERITY_WARNING
         )
-        risk_score = _failure_risk_score(failure)
+        risk_score = _failure_risk_score(failure, latest_analysis)
         alerts.append(
             OperationAlert(
                 alert_type="active_failure",
                 severity=severity,
                 risk_score=risk_score,
-                risk_factors=_failure_risk_factors(failure),
+                risk_factors=_failure_risk_factors(failure, latest_analysis),
                 aircraft_id=failure.aircraft_id,
                 tail_number=tail_number,
                 aggregate_id=failure.aggregate_id,
@@ -426,14 +425,15 @@ def _get_maintenance_alerts(db: Session, limit: int) -> list[OperationAlert]:
 
     alerts = []
     for maintenance, tail_number, serial_number, aggregate_type in rows:
+        latest_analysis = _get_latest_analysis_result(db, maintenance.aggregate_id)
         severity = SEVERITY_WARNING if maintenance.failure_id else SEVERITY_INFO
-        risk_score = _maintenance_risk_score(maintenance)
+        risk_score = _maintenance_risk_score(maintenance, latest_analysis)
         alerts.append(
             OperationAlert(
                 alert_type="active_maintenance",
                 severity=severity,
                 risk_score=risk_score,
-                risk_factors=_maintenance_risk_factors(maintenance),
+                risk_factors=_maintenance_risk_factors(maintenance, latest_analysis),
                 aircraft_id=maintenance.aircraft_id,
                 tail_number=tail_number,
                 aggregate_id=maintenance.aggregate_id,
@@ -819,8 +819,8 @@ def _build_failure_alert_detail(db: Session, failure_id: int) -> OperationAlertD
     aircraft = db.get(Aircraft, failure.aircraft_id)
     aggregate = db.get(Aggregate, failure.aggregate_id) if failure.aggregate_id else None
     flight = db.get(Flight, failure.flight_id) if failure.flight_id else None
-    alert = _operation_alert_from_failure(failure, aircraft, aggregate)
     latest_analysis = _get_latest_analysis_result(db, failure.aggregate_id)
+    alert = _operation_alert_from_failure(failure, aircraft, aggregate, latest_analysis)
     return OperationAlertDetail(
         alert=alert,
         source=_serialize_failure(failure),
@@ -869,8 +869,8 @@ def _build_maintenance_alert_detail(db: Session, maintenance_id: int) -> Operati
     aggregate = db.get(Aggregate, maintenance.aggregate_id) if maintenance.aggregate_id else None
     failure = db.get(FailureEvent, maintenance.failure_id) if maintenance.failure_id else None
     flight = db.get(Flight, failure.flight_id) if failure and failure.flight_id else None
-    alert = _operation_alert_from_maintenance(maintenance, aircraft, aggregate)
     latest_analysis = _get_latest_analysis_result(db, maintenance.aggregate_id)
+    alert = _operation_alert_from_maintenance(maintenance, aircraft, aggregate, latest_analysis)
     return OperationAlertDetail(
         alert=alert,
         source=_serialize_maintenance(maintenance),
@@ -987,6 +987,7 @@ def _operation_alert_from_failure(
     failure: FailureEvent,
     aircraft: Aircraft | None,
     aggregate: Aggregate | None,
+    latest_analysis: AnalysisResult | None = None,
 ) -> OperationAlert:
     is_active = failure.status in ACTIVE_FAILURE_STATUSES
     severity = (
@@ -1002,8 +1003,8 @@ def _operation_alert_from_failure(
     return OperationAlert(
         alert_type="active_failure" if is_active else "failure_event",
         severity=severity,
-        risk_score=_failure_risk_score(failure),
-        risk_factors=_failure_risk_factors(failure),
+        risk_score=_failure_risk_score(failure, latest_analysis),
+        risk_factors=_failure_risk_factors(failure, latest_analysis),
         aircraft_id=failure.aircraft_id,
         tail_number=tail_number,
         aggregate_id=failure.aggregate_id,
@@ -1032,6 +1033,7 @@ def _operation_alert_from_maintenance(
     maintenance: MaintenanceEvent,
     aircraft: Aircraft | None,
     aggregate: Aggregate | None,
+    latest_analysis: AnalysisResult | None = None,
 ) -> OperationAlert:
     is_active = maintenance.status in ACTIVE_MAINTENANCE_STATUSES
     tail_number = aircraft.tail_number if aircraft else None
@@ -1044,8 +1046,8 @@ def _operation_alert_from_maintenance(
             if is_active and maintenance.failure_id
             else SEVERITY_INFO
         ),
-        risk_score=_maintenance_risk_score(maintenance),
-        risk_factors=_maintenance_risk_factors(maintenance),
+        risk_score=_maintenance_risk_score(maintenance, latest_analysis),
+        risk_factors=_maintenance_risk_factors(maintenance, latest_analysis),
         aircraft_id=maintenance.aircraft_id,
         tail_number=tail_number,
         aggregate_id=maintenance.aggregate_id,
@@ -1260,7 +1262,13 @@ def _prediction_risk_score(analysis: AnalysisResult) -> int:
     if analysis.anomaly_detected:
         score += 5
 
-    return _clamp_score(score)
+    score = _clamp_score(score)
+
+    if analysis.rul_status == RUL_STATUS_CRITICAL or analysis.anomaly_detected:
+        return max(score, CRITICAL_OPERATION_ALERT_RISK_SCORE)
+    if analysis.rul_status == RUL_STATUS_WARNING:
+        return max(score, WARNING_OPERATION_ALERT_RISK_SCORE)
+    return score
 
 
 def _prediction_risk_factors(analysis: AnalysisResult) -> list[str]:
@@ -1279,7 +1287,7 @@ def _prediction_risk_factors(analysis: AnalysisResult) -> list[str]:
     return factors or ["Сохраненный результат RUL-анализа"]
 
 
-def _failure_risk_score(failure: FailureEvent) -> int:
+def _failure_risk_score(failure: FailureEvent, latest_analysis: AnalysisResult | None = None) -> int:
     score = 25
     if failure.status in ACTIVE_FAILURE_STATUSES:
         score += 15
@@ -1295,19 +1303,22 @@ def _failure_risk_score(failure: FailureEvent) -> int:
     if failure.flight_phase in {"Взлет", "Набор высоты", "Посадка"}:
         score += 5
 
+    score += _latest_analysis_context_points(latest_analysis)
+
     return _clamp_score(score)
 
 
-def _failure_risk_factors(failure: FailureEvent) -> list[str]:
+def _failure_risk_factors(failure: FailureEvent, latest_analysis: AnalysisResult | None = None) -> list[str]:
     factors = [f"Серьезность отказа: {failure.severity or '-'}"]
     if failure.status in ACTIVE_FAILURE_STATUSES:
         factors.append("Отказ находится в активном статусе")
     if failure.flight_phase:
         factors.append(f"Фаза обнаружения: {failure.flight_phase}")
+    factors.extend(_latest_analysis_context_factors(latest_analysis))
     return factors
 
 
-def _maintenance_risk_score(maintenance: MaintenanceEvent) -> int:
+def _maintenance_risk_score(maintenance: MaintenanceEvent, latest_analysis: AnalysisResult | None = None) -> int:
     score = 15
     if maintenance.status == "В процессе":
         score += 18
@@ -1324,10 +1335,12 @@ def _maintenance_risk_score(maintenance: MaintenanceEvent) -> int:
     ):
         score += 15
 
+    score += _latest_analysis_context_points(latest_analysis)
+
     return _clamp_score(score)
 
 
-def _maintenance_risk_factors(maintenance: MaintenanceEvent) -> list[str]:
+def _maintenance_risk_factors(maintenance: MaintenanceEvent, latest_analysis: AnalysisResult | None = None) -> list[str]:
     factors = [f"Статус ТО: {maintenance.status or '-'}"]
     if maintenance.failure_id is not None:
         factors.append("ТО связано с отказом")
@@ -1337,6 +1350,39 @@ def _maintenance_risk_factors(maintenance: MaintenanceEvent) -> list[str]:
         and maintenance.planned_date < date.today()
     ):
         factors.append("Плановая дата ТО уже наступила")
+    factors.extend(_latest_analysis_context_factors(latest_analysis))
+    return factors
+
+
+def _latest_analysis_context_points(analysis: AnalysisResult | None) -> int:
+    if analysis is None:
+        return 0
+
+    score = 0
+    if analysis.rul_status == RUL_STATUS_CRITICAL:
+        score += 30
+    elif analysis.rul_status == RUL_STATUS_WARNING:
+        score += 10
+
+    if analysis.anomaly_detected:
+        score += 5
+
+    return min(score, 35)
+
+
+def _latest_analysis_context_factors(analysis: AnalysisResult | None) -> list[str]:
+    if analysis is None:
+        return []
+
+    factors: list[str] = []
+    if analysis.rul_status == RUL_STATUS_CRITICAL:
+        factors.append("Последний RUL-прогноз агрегата: критический")
+    elif analysis.rul_status == RUL_STATUS_WARNING:
+        factors.append("Последний RUL-прогноз агрегата требует внимания")
+
+    if analysis.anomaly_detected:
+        factors.append("Последний RUL-анализ выявил аномалию")
+
     return factors
 
 
@@ -1662,9 +1708,21 @@ def _build_recommended_actions(alert: OperationAlert) -> list[str]:
 
 
 def _latest_analysis_ids_subquery():
+    ranked_analysis = (
+        select(
+            AnalysisResult.analysis_id.label("analysis_id"),
+            func.row_number()
+            .over(
+                partition_by=AnalysisResult.aggregate_id,
+                order_by=(AnalysisResult.created_at.desc(), AnalysisResult.analysis_id.desc()),
+            )
+            .label("row_number"),
+        )
+        .subquery()
+    )
     return (
-        select(func.max(AnalysisResult.analysis_id).label("analysis_id"))
-        .group_by(AnalysisResult.aggregate_id)
+        select(ranked_analysis.c.analysis_id)
+        .where(ranked_analysis.c.row_number == 1)
         .subquery()
     )
 

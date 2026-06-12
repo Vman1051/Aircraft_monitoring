@@ -121,6 +121,10 @@ export async function fetchAiExplanations(
   return request<AiExplanation[]>(`/api/ai-explanations?${params.toString()}`);
 }
 
+export async function fetchRecentAiExplanations(limit = 200): Promise<AiExplanation[]> {
+  return request<AiExplanation[]>(`/api/ai-explanations?limit=${limit}`);
+}
+
 export async function fetchTasks(limit = 100): Promise<Task[]> {
   return request<Task[]>(`/api/tasks?limit=${limit}`);
 }

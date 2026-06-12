@@ -1,4 +1,5 @@
 import { formatDate, formatValue, labelForField } from "../lib/format";
+import { alertRiskTone } from "../lib/alertRisk";
 import type {
   AiExplanation,
   AvailableAction,
@@ -56,7 +57,7 @@ export function DetailPanel({
           <h2>{detail.alert.title}</h2>
         </div>
         <div className="detail-heading-meta">
-          <Pill severity={detail.alert.severity} />
+          <Pill severity={alertRiskTone(detail.alert)} />
           <span className="risk-chip risk-chip-large">Риск {detail.alert.risk_score}/100</span>
         </div>
       </div>
@@ -307,7 +308,7 @@ function Timeline({ events }: { events: TimelineEvent[] }) {
       <div className="timeline-list">
         {events.slice(0, 6).map((event) => (
           <article className="timeline-item" key={`${event.source_table}-${event.source_id}`}>
-            <span className={`timeline-dot rail-${event.severity}`} />
+            <span className={`timeline-dot rail-${timelineTone(event)}`} />
             <div>
               <strong>{event.title}</strong>
               <p>{event.description}</p>
@@ -318,6 +319,21 @@ function Timeline({ events }: { events: TimelineEvent[] }) {
       </div>
     </section>
   );
+}
+
+function timelineTone(event: TimelineEvent) {
+  const rulStatus = String(event.details?.rul_status ?? "");
+
+  if (rulStatus === "Критический") {
+    return "critical";
+  }
+  if (rulStatus === "Требует внимания") {
+    return "warning";
+  }
+  if (rulStatus === "Норма") {
+    return "normal";
+  }
+  return event.severity;
 }
 
 function ActionDock({
